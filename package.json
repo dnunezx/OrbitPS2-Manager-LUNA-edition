@@ -50,6 +50,9 @@
       "yauzl": "^3.0.0"
     }
   },
+  "redumper": {
+    "version": "b767"
+  },
   "build": {
     "appId": "com.orbitps2.manager.luna-edition",
     "productName": "OrbitPS2 Manager - LUNA Edition",
