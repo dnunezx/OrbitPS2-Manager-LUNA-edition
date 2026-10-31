@@ -4,6 +4,7 @@ import { BehaviorSubject, Observable, map } from 'rxjs';
 import { LogsService } from './logs.service';
 import { LibraryService } from './library.service';
 import { ConfirmDialogService } from './confirm-dialog.service';
+import { artFileForType } from '@shared/constants/artwork-presets';
 
 /** A single line of progress shown in a job's live log. */
 export type JobLogType = 'info' | 'step' | 'success' | 'error';
@@ -407,8 +408,9 @@ export class JobsService {
     const localName = saveAsName || job.gameId;
     const artSaveOverrides = job.artSaveAsOverrides ?? {};
     const types = job.artTypes?.length ? job.artTypes : ['COV', 'ICO', 'LGO', 'PSBBN'];
-    const artTargets = types.map(type => ({
-      type, file: type === 'PSBBN' ? `PSBBN/${job.gameId}.png` : `${localName}_${artSaveOverrides[type] ?? type}.png`,
+    const artTargets = types.map((type) => ({
+      type,
+      file: artFileForType(type, type === 'PSBBN' ? job.gameId : localName, artSaveOverrides[type] ?? type),
     }));
 
     this.logJob(

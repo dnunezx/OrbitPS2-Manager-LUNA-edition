@@ -3,6 +3,7 @@ import { dialog } from "electron";
 import { spawn } from "child_process";
 import * as fs from "fs/promises";
 import path from "path";
+import { listLunaArtFiles } from "../utils/art-folder";
 import { createLogger, formatBytes } from "../logger";
 import { isDirectoryEntry } from "../utils/fs-entry";
 import { parseArtworkBaseName } from "../utils/artwork-name";
@@ -400,7 +401,17 @@ export async function getArtFolder(dirpath: string) {
           })
       )
     ).filter((f): f is NonNullable<typeof f> => f !== null);
-    const artFiles = [...standardArtFiles, ...psbbnArtFiles];
+    const scrollArt = (await listLunaArtFiles(artDir))
+      .filter((file) => file.type === "SCROLL")
+      .map((file) => ({
+        name: `${file.identity}_SCROLL`,
+        extension: path.extname(file.name),
+        path: file.path,
+        gameId: file.identity,
+        type: file.type,
+        base64: "",
+      }));
+    const artFiles = [...standardArtFiles, ...psbbnArtFiles, ...scrollArt];
     log.verbose(`Loaded ${artFiles.length} artwork file(s) from ${artDir}`);
     return { success: true, data: artFiles };
   } catch (err) {

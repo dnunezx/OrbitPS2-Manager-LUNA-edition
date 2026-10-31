@@ -98,7 +98,7 @@ async function downloadBuffer(url: string, fileName: string): Promise<Buffer> {
  *   variants of the family, so a bulk run still fills `SCR`/`SCR2`/`BG` for a
  *   game whose database holds only, say, `SCR_05`.
  *
- * A remote file is downloaded at most once per call: whichever type claims it
+ * A remote file is downloaded at most once per destination folder: whichever type claims it
  * first keeps it and every later type drops it from its candidates. Without that
  * a game whose database holds a single indexed variant would fill each slot from
  * the same image — `SCR_05` landing in both `SCR` and `SCR2`, overwriting a real
@@ -133,6 +133,7 @@ export async function downloadArtByGameId(
     : Promise.resolve([]);
   /** Remote files already written by an earlier type of this call. */
   const claimed = new Set<string>();
+  const claimedScroll = new Set<string>();
 
   log.info(
     `Downloading ${system} artwork for ${gameId} (${types.join(", ")}) into ${dirPath}`
@@ -155,13 +156,17 @@ export async function downloadArtByGameId(
 
   for (const type of types) {
     const isPsbbn = type.toUpperCase() === "PSBBN";
+    const isScroll = type.toUpperCase() === "SCROLL";
+    const remoteType = isScroll ? "LGO" : type;
+    const claimedInFolder = isScroll ? claimedScroll : claimed;
     const candidates = isPsbbn ? [`${gameId}.png`] : wideSlotFallback
-      ? artSlotFileNames(gameId, type, claimed)
-      : artRemoteFileNames(gameId, type, claimed);
+      ? artSlotFileNames(gameId, remoteType, claimedInFolder)
+      : artRemoteFileNames(gameId, remoteType, claimedInFolder);
     // OPL only reads the base asset file, so an indexed code (e.g. `SCR_05`)
     // is fetched by code but written under the base name it maps to.
-    const saveType = saveAsByType?.[type] ?? type;
-    const savePath = isPsbbn ? path.join(dirPath, "PSBBN", `${gameId}.png`) : path.join(dirPath, `${localName}_${saveType}.png`);
+    const saveType = isScroll ? "LGO" : saveAsByType?.[type] ?? type;
+    const subDir = isPsbbn ? "PSBBN" : isScroll ? "SCROLL" : "";
+    const savePath = path.join(dirPath, subDir, isPsbbn ? `${gameId}.png` : `${localName}_${saveType}.png`);
     let lastUrl = "";
     let lastError: Error | null = null;
     let saved = false;
@@ -220,7 +225,9 @@ export async function downloadArtByGameId(
             buffer = image.crop({ x: Math.floor((width - edge) / 2), y: Math.floor((height - edge) / 2), width: edge, height: edge })
               .resize({ width: 256, height: 256, quality: "best" }).toPNG();
           }
-          if (preserveExisting) await ensureChildDirectory(dirPath, "PSBBN");
+        }
+        if (subDir) {
+          if (preserveExisting || isScroll) await ensureChildDirectory(dirPath, subDir);
           else await fs.mkdir(path.dirname(savePath), { recursive: true });
         }
         await fs.writeFile(savePath, buffer, preserveExisting ? { flag: "wx" } : undefined);
@@ -243,7 +250,7 @@ export async function downloadArtByGameId(
         url,
         savedPath: savePath,
       });
-      claimed.add(fileName);
+      claimedInFolder.add(fileName);
       saved = true;
       break;
     }
@@ -279,6 +286,17 @@ export interface AvailableArtEntry {
   type: string;
   fileName: string;
   downloadUrl: string;
+}
+
+export function withLunaArt(
+  entries: AvailableArtEntry[],
+  psbbn: AvailableArtEntry | null,
+): AvailableArtEntry[] {
+  const logo = entries.find((entry) => entry.type.toUpperCase() === "LGO");
+  const data = [...entries];
+  if (logo) data.push({ ...logo, type: "SCROLL" });
+  if (psbbn) data.push(psbbn);
+  return data;
 }
 
 export async function listAvailableArt(
@@ -340,19 +358,14 @@ export async function listAvailableArt(
           }))
       : [];
 
-    if (gameId) {
-      const psbbnUrl = `${PSBBN_ART_BASE_URL}/${encodeURIComponent(gameId)}.png`;
-      if (await remoteFileExists(psbbnUrl)) {
-        entries.push({
-          type: "PSBBN",
-          fileName: `${gameId}.png`,
-          downloadUrl: psbbnUrl,
-        });
-      }
-    }
+    const psbbnUrl = `${PSBBN_ART_BASE_URL}/${encodeURIComponent(gameId)}.png`;
+    const psbbn = gameId && await remoteFileExists(psbbnUrl)
+      ? { type: "PSBBN", fileName: `${gameId}.png`, downloadUrl: psbbnUrl }
+      : null;
+    const data = withLunaArt(entries, psbbn);
 
-    log.info(`Found ${entries.length} artwork file(s) for ${gameId} in ${system} database`);
-    return { success: true, data: entries };
+    log.info(`Found ${data.length} artwork file(s) for ${gameId} in ${system} database`);
+    return { success: true, data };
   } catch (err: any) {
     log.warn(`Failed to list artwork for ${gameId}: ${err.message}`);
     return { success: false, data: [], message: err.message };
