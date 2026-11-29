@@ -365,6 +365,43 @@ declare interface Window {
       title: string,
     ) => Promise<{ success: boolean; folder?: string; message?: string }>;
 
+    /** List optical (CD/DVD) drives detected on this machine, best-effort. */
+    listOpticalDrives: () => Promise<{ device: string; label: string }[]>;
+
+    /** Rip a PS2 DVD from an optical drive into a temp .iso under destDir. */
+    ripPs2DvdFromDrive: (
+      devicePath: string,
+      destDir: string,
+    ) => Promise<{ success: boolean; isoPath?: string; message?: string }>;
+
+    /** Listen for DVD rip progress events. */
+    onDvdRipProgress: (
+      callback: (progress: { percent: number; stage: string }) => void,
+    ) => void;
+
+    /** Remove all DVD rip progress listeners. */
+    removeAllDvdRipProgressListeners: () => void;
+
+    /** List optical drives addressed the way the bundled redumper CLI expects. */
+    listOpticalDrivesForCd: () => Promise<{ device: string; label: string }[]>;
+
+    /** Rip a PS2 CD from an optical drive via the bundled redumper CLI into a temp .cue/.bin under destDir. */
+    ripPs2CdFromDrive: (
+      devicePath: string,
+      destDir: string,
+    ) => Promise<{ success: boolean; cuePath?: string; message?: string }>;
+
+    /** Listen for raw redumper output lines during a CD rip. */
+    onCdRipLine: (callback: (line: string) => void) => void;
+
+    /** Remove all CD rip line listeners. */
+    removeAllCdRipLineListeners: () => void;
+
+    /** Delete a temp disc rip file/cue (only succeeds for our own temp naming; also removes a cue's referenced bin(s)). */
+    deleteTempDiscRip: (
+      filePath: string,
+    ) => Promise<{ success: boolean; message?: string }>;
+
     /** Delete an APPS folder. */
     deleteApp: (
       oplRoot: string,

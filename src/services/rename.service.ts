@@ -6,6 +6,8 @@ import {
   sanitizeRiptOplPs1StorageName,
 } from "../utils/sanitize";
 import { parseArtworkBaseName } from "../utils/artwork-name";
+import { listArtFiles } from "../utils/art-folder";
+import { wouldOverwriteOtherFile } from "./library.service";
 import { findPopstarterElf } from "./ps1-import.service";
 
 const log = createLogger("rename");
@@ -67,29 +69,19 @@ async function renameMatchingCoverArt(
   newBaseName: string,
   onProgress?: (percent: number, stage: string) => void,
 ): Promise<number> {
-  let entries: string[];
-  try {
-    entries = await fs.readdir(artDir);
-  } catch {
-    return 0;
-  }
-
   let renamed = 0;
-  for (const name of entries) {
-    if (name.startsWith(".")) continue;
-    const ext = path.extname(name);
-    if (!/^\.(png|jpe?g)$/i.test(ext)) continue;
-    const baseName = name.slice(0, -ext.length);
-    const lastUnderscore = baseName.lastIndexOf("_");
-    if (lastUnderscore < 0) continue;
-    const nameBeforeType = baseName.slice(0, lastUnderscore);
-    const type = baseName.slice(lastUnderscore + 1);
-    if (!matches(nameBeforeType)) continue;
-
-    const newName = `${newBaseName}_${type}${ext}`;
+  for (const file of await listArtFiles(artDir)) {
+    if (file.type === "PSBBN" || !matches(file.identity)) continue;
+    const name = file.name;
+    const newName = file.renamedTo(newBaseName);
     if (newName === name) continue;
     try {
-      await fs.rename(path.join(artDir, name), path.join(artDir, newName));
+      const destination = path.join(file.dir, newName);
+      if (await wouldOverwriteOtherFile(file.path, destination)) {
+        log.warn(`Artwork target already exists, keeping both files: ${newName}`);
+        continue;
+      }
+      await fs.rename(file.path, destination);
       log.verbose(`Renamed artwork: ${name} → ${newName}`);
       renamed++;
     } catch (err: unknown) {

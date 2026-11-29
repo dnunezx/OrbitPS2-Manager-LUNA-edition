@@ -265,6 +265,30 @@ function buildLibraryAPI() {
     openAskElfFiles: () => ipcRenderer.invoke("open-ask-elf-files"),
     importApp: (oplRoot: string, elfPath: string, title: string) =>
       ipcRenderer.invoke("import-app", oplRoot, elfPath, title),
+    listOpticalDrives: () => ipcRenderer.invoke("list-optical-drives"),
+    ripPs2DvdFromDrive: (devicePath: string, destDir: string) =>
+      ipcRenderer.invoke("rip-ps2-dvd-from-drive", devicePath, destDir),
+    onDvdRipProgress: (
+      callback: (progress: { percent: number; stage: string }) => void
+    ) => {
+      ipcRenderer.on("dvd-rip-progress", (_event, progress) =>
+        callback(progress)
+      );
+    },
+    removeAllDvdRipProgressListeners: () => {
+      ipcRenderer.removeAllListeners("dvd-rip-progress");
+    },
+    listOpticalDrivesForCd: () => ipcRenderer.invoke("list-optical-drives-cd"),
+    ripPs2CdFromDrive: (devicePath: string, destDir: string) =>
+      ipcRenderer.invoke("rip-ps2-cd-from-drive", devicePath, destDir),
+    onCdRipLine: (callback: (line: string) => void) => {
+      ipcRenderer.on("cd-rip-line", (_event, line) => callback(line));
+    },
+    removeAllCdRipLineListeners: () => {
+      ipcRenderer.removeAllListeners("cd-rip-line");
+    },
+    deleteTempDiscRip: (filePath: string) =>
+      ipcRenderer.invoke("delete-temp-disc-rip", filePath),
 
     // ── CFG ────────────────────────────────────────
     lookupGameMetadata: (gameId: string) => ipcRenderer.invoke("lookup-game-metadata", gameId),

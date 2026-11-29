@@ -4,6 +4,7 @@ import { BehaviorSubject, Observable, map } from 'rxjs';
 import { LogsService } from './logs.service';
 import { LibraryService } from './library.service';
 import { ConfirmDialogService } from './confirm-dialog.service';
+import { artFileForType } from '@shared/constants/artwork-presets';
 
 /** A single line of progress shown in a job's live log. */
 export type JobLogType = 'info' | 'step' | 'success' | 'error';
@@ -118,6 +119,24 @@ export type NewImportJob = Omit<
   ImportJob,
   'id' | 'status' | 'percent' | 'stage' | 'message' | 'createdAt' | 'finishedAt'
 >;
+
+/** " — 42.3 MB/s · 3m 20s left", or "" until there is enough data to average. */
+function describeTransferRate(progress: {
+  copiedMB: number;
+  totalMB: number;
+  elapsed: number;
+}): string {
+  if (progress.elapsed < 1 || progress.copiedMB <= 0) return '';
+  const mbPerSecond = progress.copiedMB / progress.elapsed;
+  const secondsLeft = Math.round(
+    (progress.totalMB - progress.copiedMB) / mbPerSecond,
+  );
+  const eta =
+    secondsLeft > 0
+      ? ` · ${secondsLeft >= 60 ? `${Math.floor(secondsLeft / 60)}m ${secondsLeft % 60}s` : `${secondsLeft}s`} left`
+      : '';
+  return ` — ${mbPerSecond.toFixed(1)} MB/s${eta}`;
+}
 
 /**
  * Owns the import queue. Jobs are processed one at a time (sequentially) — the
@@ -389,8 +408,9 @@ export class JobsService {
     const localName = saveAsName || job.gameId;
     const artSaveOverrides = job.artSaveAsOverrides ?? {};
     const types = job.artTypes?.length ? job.artTypes : ['COV', 'ICO', 'LGO', 'PSBBN'];
-    const artTargets = types.map(type => ({
-      type, file: type === 'PSBBN' ? `PSBBN/${job.gameId}.png` : `${localName}_${artSaveOverrides[type] ?? type}.png`,
+    const artTargets = types.map((type) => ({
+      type,
+      file: artFileForType(type, type === 'PSBBN' ? job.gameId : localName, artSaveOverrides[type] ?? type),
     }));
 
     this.logJob(
@@ -677,7 +697,9 @@ export class JobsService {
     window.libraryAPI.onMoveFileProgress((progress) =>
       this.patchJob(job.id, {
         percent: progress.percent,
-        stage: `Copying ${progress.copiedMB.toFixed(2)}/${progress.totalMB.toFixed(2)} MB`,
+        stage:
+          `Copying ${progress.copiedMB.toFixed(2)}/${progress.totalMB.toFixed(2)} MB` +
+          describeTransferRate(progress),
       }),
     );
 

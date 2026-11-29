@@ -4,6 +4,13 @@ import { importPs1Game } from "../services/ps1-import.service";
 import { importApp } from "../services/apps.service";
 import { inspectPs1Source } from "../services/ps1-source.service";
 import { validateVcd } from "../utils/psxcore-vcd";
+import {
+  listOpticalDrives,
+  listOpticalDrivesForCd,
+  ripOpticalDvd,
+  deleteTempRipFile,
+} from "../services/optical-drive.service";
+import { ripOpticalCd } from "../services/redumper.service";
 
 export function registerImportIpc(): void {
   ipcMain.handle("inspect-ps1-source", async (_event, file: string) => {
@@ -72,4 +79,34 @@ export function registerImportIpc(): void {
       return importApp(oplRoot, elfPath, title);
     }
   );
+
+  ipcMain.handle("list-optical-drives", async () => {
+    return listOpticalDrives();
+  });
+
+  ipcMain.handle(
+    "rip-ps2-dvd-from-drive",
+    async (event, devicePath: string, destDir: string) => {
+      return ripOpticalDvd(devicePath, destDir, (percent, stage) => {
+        event.sender.send("dvd-rip-progress", { percent, stage });
+      });
+    }
+  );
+
+  ipcMain.handle("list-optical-drives-cd", async () => {
+    return listOpticalDrivesForCd();
+  });
+
+  ipcMain.handle(
+    "rip-ps2-cd-from-drive",
+    async (event, devicePath: string, destDir: string) => {
+      return ripOpticalCd(devicePath, destDir, (line) => {
+        event.sender.send("cd-rip-line", line);
+      });
+    }
+  );
+
+  ipcMain.handle("delete-temp-disc-rip", async (_event, filePath: string) => {
+    return deleteTempRipFile(filePath);
+  });
 }

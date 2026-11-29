@@ -2,6 +2,7 @@
 import * as fs from "fs/promises";
 import path from "path";
 import { createLogger } from "../logger";
+import { listLunaArtFiles } from "../utils/art-folder";
 
 const log = createLogger("delete");
 
@@ -106,13 +107,17 @@ export async function deleteGameAndRelatedFiles(
     const artPrefix = bootName || gameId;
     try {
       const artFiles = await fs.readdir(artDir);
-    const relatedArt = artFiles.filter((f) =>
-      f.startsWith(artPrefix + "_") && !f.startsWith(".")
-    );
+      const scrollArt = (await listLunaArtFiles(artDir))
+        .filter((file) => file.type === "SCROLL" && file.identity === artPrefix);
+      const relatedArt = [
+        ...artFiles
+          .filter((f) => f.startsWith(artPrefix + "_") && !f.startsWith("."))
+          .map((f) => path.join(artDir, f)),
+        ...scrollArt.map((file) => file.path),
+      ];
       if (relatedArt.length > 0) {
         log.verbose(`Removing ${relatedArt.length} artwork file(s) for ${artPrefix}`);
-        for (const artFile of relatedArt) {
-          const artPath = path.join(artDir, artFile);
+        for (const artPath of relatedArt) {
           try {
             await fs.unlink(artPath);
             addEntry("Artwork", true, rel(artPath));

@@ -7,6 +7,7 @@ import { LibraryService } from '@shared/services/library.service';
 import {
   ART_CATEGORIES,
   artCategoryForType,
+  artFileForType,
   artSaveNameCandidates,
   artSaveNamesForSelection,
   artTypeLabel,
@@ -245,12 +246,13 @@ export class ArtworkWizardDialogComponent {
       // slots, so both are probed for every screenshot. The exact stem each base
       // may be saved under is kept so a hit maps back to its base unambiguously
       // (`SLUS` must not swallow `SLUS_Title_COV.png`).
-      const stems = identities.length > 0 ? identities : [localName];
+      const stems = [...new Set([localName, ...identities])];
       const baseOfFile = new Map<string, string>();
       for (const stem of stems) {
         for (const d of result.data) {
           for (const base of artSaveNameCandidates(d.type)) {
-            baseOfFile.set(base === 'PSBBN' ? `PSBBN/${g.gameId}.png` : `${stem}_${base}.png`, base);
+            const identity = d.type === 'PSBBN' ? g.gameId : stem;
+            baseOfFile.set(artFileForType(d.type, identity, base), base);
           }
         }
       }

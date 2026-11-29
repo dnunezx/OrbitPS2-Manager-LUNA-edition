@@ -1,4 +1,4 @@
-import { Component, OnInit } from '@angular/core';
+import { Component, OnDestroy, OnInit } from '@angular/core';
 import { LucideAngularModule } from 'lucide-angular';
 import { LibraryService } from '../../shared/services/library.service';
 import { JobsService, ImportJobType } from '../../shared/services/jobs.service';
@@ -16,6 +16,8 @@ interface StagedFile {
   detected: boolean;
   invalid: boolean;
   message?: string;
+  /** True when `path` is a temp .iso ripped from a drive, not a user-picked file. */
+  isTempRip?: boolean;
 }
 
 @Component({
@@ -24,7 +26,7 @@ interface StagedFile {
   templateUrl: './import.component.html',
   styleUrl: './import.component.scss',
 })
-export class ImportComponent implements OnInit {
+export class ImportComponent implements OnInit, OnDestroy {
   constructor(
     public _libraryService: LibraryService,
     private _jobs: JobsService,
@@ -65,6 +67,14 @@ export class ImportComponent implements OnInit {
     if (this.launcherMode === 'psxcore') await this.refreshPsxcoreStatus();
   }
 
+  ngOnDestroy() {
+    // Any ripped-but-not-yet-imported temp .iso would otherwise sit orphaned
+    // on disk (several GB) once this page is left.
+    for (const f of this.staged) {
+      if (f.isTempRip) void window.libraryAPI.deleteTempDiscRip(f.path);
+    }
+  }
+
   setLauncherMode(mode: 'popstarter' | 'popsloader' | 'psxcore') {
     this.launcherMode = mode;
     void this._settings.set('ps1LauncherMode', mode);
@@ -72,6 +82,18 @@ export class ImportComponent implements OnInit {
   }
 
   staged: StagedFile[] = [];
+
+  // ── Import from drive (PS2 DVD/CD) ───────────────────
+  showDriveSelect = false;
+  drives: { device: string; label: string }[] = [];
+  selectedDevice = '';
+  customDevicePath = '';
+  ripping = false;
+  /** DVD rip progress (percent-based). */
+  ripProgress: { percent: number; stage: string } | null = null;
+  /** CD rip progress — redumper has no clean percentage, so raw output lines are shown live. */
+  ripLines: string[] = [];
+  ripError = '';
   scanning = false;
 
   get isGameCd(): boolean {
@@ -100,7 +122,91 @@ export class ImportComponent implements OnInit {
 
   setMode(mode: ImportJobType) {
     this.importMode = mode;
-    this.staged = [];
+    this.clearStaged();
+  }
+
+  async openDriveSelect() {
+    this.ripError = '';
+    this.selectedDevice = '';
+    this.customDevicePath = '';
+    this.drives = this.isGameCd
+      ? await window.libraryAPI.listOpticalDrivesForCd()
+      : await window.libraryAPI.listOpticalDrives();
+    if (this.drives.length) {
+      this.selectedDevice = this.drives[0].device;
+    }
+    this.showDriveSelect = true;
+  }
+
+  cancelDriveSelect() {
+    this.showDriveSelect = false;
+  }
+
+  async startRip() {
+    const device = (this.selectedDevice || this.customDevicePath).trim();
+    const dirPath = this._libraryService.currentDirectoryValue;
+    if (!device || !dirPath) {
+      return;
+    }
+
+    this.ripError = '';
+    this.ripping = true;
+    this.ripProgress = { percent: 0, stage: 'Starting…' };
+    this.ripLines = [];
+
+    try {
+      const destDir = `${dirPath.replace(/[\\/]$/, '')}/${this.isGameCd ? 'CD' : 'DVD'}`;
+      const outputPath = this.isGameCd
+        ? await this.runCdRip(device, destDir)
+        : await this.runDvdRip(device, destDir);
+      if (!outputPath) {
+        return;
+      }
+
+      this.showDriveSelect = false;
+      this.scanning = true;
+      try {
+        const staged = await this.detectFile(outputPath);
+        staged.isTempRip = true;
+        staged.fileName = 'Ripped from drive';
+        this.staged = [...this.staged, staged];
+      } finally {
+        this.scanning = false;
+      }
+    } finally {
+      this.ripping = false;
+      this.ripProgress = null;
+    }
+  }
+
+  /** Returns the ripped .iso path on success, or sets ripError and returns undefined. */
+  private async runDvdRip(device: string, destDir: string): Promise<string | undefined> {
+    window.libraryAPI.onDvdRipProgress((p) => (this.ripProgress = p));
+    try {
+      const result = await window.libraryAPI.ripPs2DvdFromDrive(device, destDir);
+      if (!result?.success || !result.isoPath) {
+        this.ripError = result?.message || 'Failed to read the disc.';
+        return undefined;
+      }
+      return result.isoPath;
+    } finally {
+      window.libraryAPI.removeAllDvdRipProgressListeners();
+    }
+  }
+
+  /** Returns the ripped .cue path on success, or sets ripError and returns undefined. */
+  private async runCdRip(device: string, destDir: string): Promise<string | undefined> {
+    window.libraryAPI.onCdRipLine((line) => (this.ripLines = [...this.ripLines, line]));
+    try {
+      const result = await window.libraryAPI.ripPs2CdFromDrive(device, destDir);
+      if (!result?.success || !result.cuePath) {
+        this.ripError = result?.message || 'Failed to read the disc.';
+        return undefined;
+      }
+      return result.cuePath;
+    } finally {
+      window.libraryAPI.removeAllCdRipLineListeners();
+    }
   }
 
   async addFiles() {
@@ -152,9 +258,14 @@ export class ImportComponent implements OnInit {
 
   private async detectFile(path: string): Promise<StagedFile> {
     const fileName = path.split(/[\\/]/).pop() || path;
+    // ISO/ZSO go through the cached resolver: it decompresses ZSO (a raw hex
+    // scan never matches compressed data, so it read the whole file and then
+    // failed) and remembers the result per file, so re-staging is instant.
     const detect = this.isGamePsx
       ? this._libraryService.tryDeterminePs1GameIdFromHex(path)
-      : this._libraryService.tryDetermineGameIdFromHex(path);
+      : /\.(iso|zso)$/i.test(path)
+        ? this._libraryService.resolveIsoGameId(path)
+        : this._libraryService.tryDetermineGameIdFromHex(path);
 
     let message: string | undefined;
     try {
@@ -204,10 +315,19 @@ export class ImportComponent implements OnInit {
   }
 
   removeStaged(key: string) {
+    const entry = this.staged.find((f) => f.key === key);
+    if (entry?.isTempRip) {
+      void window.libraryAPI.deleteTempDiscRip(entry.path);
+    }
     this.staged = this.staged.filter((f) => f.key !== key);
   }
 
   clearStaged() {
+    for (const f of this.staged) {
+      if (f.isTempRip) {
+        void window.libraryAPI.deleteTempDiscRip(f.path);
+      }
+    }
     this.staged = [];
   }
 
