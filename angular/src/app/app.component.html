@@ -94,6 +94,12 @@
           <i-lucide name="hard-drive" size="19"></i-lucide>
           <span>Memory Cards</span>
         </a>
+        @if (nexusAvailable) {
+          <a routerLink="/nexus-manager" routerLinkActive="active" class="nav-item">
+            <i-lucide name="hard-drive-download" size="19"></i-lucide>
+            <span>Nexus Manager</span>
+          </a>
+        }
 
         <div class="accent-line mx-4 my-3 h-px opacity-60"></div>
 

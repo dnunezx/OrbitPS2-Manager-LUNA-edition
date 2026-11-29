@@ -46,6 +46,12 @@ export const routes: Routes = [
     canActivate: [loadingGuard],
   },
   {
+    path: 'nexus-manager',
+    canMatch: [() => Boolean(window.nexusManagerAPI)],
+    loadComponent: () =>
+      import('./pages/nexus-manager/nexus-manager.component').then((module) => module.NexusManagerComponent),
+  },
+  {
     path: 'settings',
     component: SettingsComponent,
     canActivate: [loadingGuard],

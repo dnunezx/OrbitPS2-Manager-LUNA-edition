@@ -432,3 +432,18 @@ function buildWindowAPI() {
 
 contextBridge.exposeInMainWorld("libraryAPI", buildLibraryAPI());
 contextBridge.exposeInMainWorld("windowAPI", buildWindowAPI());
+
+if (process.platform === "win32") {
+  contextBridge.exposeInMainWorld("nexusManagerAPI", {
+    chooseImage: () => ipcRenderer.invoke("nexus-manager:choose-image"),
+    listDrives: () => ipcRenderer.invoke("nexus-manager:list-drives"),
+    startJob: (token: string, mode: "update" | "fresh", confirmation: string) =>
+      ipcRenderer.invoke("nexus-manager:start-job", token, mode, confirmation),
+    openLog: (id: string) => ipcRenderer.invoke("nexus-manager:open-log", id),
+    onJobProgress: (callback: (update: unknown) => void) => {
+      const receive = (_event: Electron.IpcRendererEvent, update: unknown) => callback(update);
+      ipcRenderer.on("nexus-manager:job-progress", receive);
+      return () => ipcRenderer.removeListener("nexus-manager:job-progress", receive);
+    },
+  });
+}

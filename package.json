@@ -63,6 +63,12 @@
     "afterAllArtifactBuild": "./scripts/rename-linux-zip.js",
     "win": {
       "icon": "assets/applogo/icon_256x256.ico",
+      "extraResources": [
+        {
+          "from": "resources/nexus-installer",
+          "to": "nexus-installer"
+        }
+      ],
       "target": [
         {
           "target": "nsis",
