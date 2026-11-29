@@ -111,16 +111,16 @@ test("drafts and the other prerelease channels are skipped", async () => {
   await withReleases(
     [
       release("v9.0.0", { draft: true }),
-      release("v1.3.2-alpha.1"),
-      release("v1.3.2-beta.1"),
-      release("v1.3.2-rc.1"),
-      release("v1.3.2-release-candidate.1"),
-      release("v1.3.2-indev.1"),
-      release("v1.2.0"),
+      release(`v${NEXT}-alpha.1`),
+      release(`v${NEXT}-beta.1`),
+      release(`v${NEXT}-rc.1`),
+      release(`v${NEXT}-release-candidate.1`),
+      release(`v${NEXT}-indev.1`),
+      release(`v${CURRENT}`),
     ],
     async () => {
       const result = await checkForUpdates();
-      assert.equal(result.latestVersion, "1.2.0");
+      assert.equal(result.latestVersion, CURRENT);
       assert.equal(result.updateAvailable, false);
     }
   );

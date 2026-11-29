@@ -1,9 +1,25 @@
 import assert from "node:assert/strict";
+import Module from "node:module";
 import { test } from "node:test";
 import fs from "fs/promises";
 import os from "os";
 import path from "path";
-import { renameGamefile, moveFile } from "./library.service";
+
+// The library service loads the bundled game list path during import. These
+// filesystem tests use Node and ordinary files and do not start Electron.
+const electronPath = require.resolve("electron");
+const originalElectron = require.cache[electronPath];
+const { renameGamefile, moveFile }: typeof import("./library.service") = (() => {
+  const electron = new Module(electronPath, module);
+  electron.exports = { app: { getAppPath: () => path.resolve(__dirname, "../..") } };
+  require.cache[electronPath] = electron;
+  try {
+    return require("./library.service");
+  } finally {
+    if (originalElectron) require.cache[electronPath] = originalElectron;
+    else delete require.cache[electronPath];
+  }
+})();
 
 async function withTempDir(run: (dir: string) => Promise<void>): Promise<void> {
   const dir = await fs.mkdtemp(path.join(os.tmpdir(), "orbit-rename-"));
