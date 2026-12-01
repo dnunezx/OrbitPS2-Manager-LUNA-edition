@@ -4,7 +4,7 @@ on:
   workflow_dispatch:
   push:
     branches: [nexus-manager-source]
-    paths: ['package.json', '.github/workflows/nexus-windows.yml']
+    paths-ignore: ['**/*.md']
 
 permissions:
   contents: read
