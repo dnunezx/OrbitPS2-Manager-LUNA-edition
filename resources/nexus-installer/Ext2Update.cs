@@ -5,6 +5,7 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.Security.Cryptography;
 using System.Text;
 
 namespace NexusUpdate {
@@ -134,20 +135,44 @@ namespace NexusUpdate {
             if (block != 0) CheckBlock(block);
             return block;
         }
-        public byte[] Content(Entry node) {
-            if (node.Size > 32 * 1024 * 1024) throw new IOException("Managed ext2 file exceeds 32 MiB.");
+        IEnumerable<byte[]> ContentBlocks(Entry node) {
             if (node.Kind == 0xa000 && U32(node.Inode, 28) == 0) {
                 if (node.Size > 60) throw new IOException("Invalid inline symlink.");
-                byte[] link = new byte[node.Size]; Array.Copy(node.Inode, 40, link, 0, link.Length); return link;
+                byte[] link = new byte[node.Size];
+                Array.Copy(node.Inode, 40, link, 0, link.Length);
+                yield return link;
+                yield break;
             }
             if ((U32(node.Inode, 32) & 0x00081000) != 0 || U32(node.Inode, 104) != 0 || (node.Kind == 0x8000 && U32(node.Inode, 108) != 0))
                 throw new IOException("Unsupported ext2 inode features.");
-            byte[] data = new byte[node.Size];
+            byte[] zero = null;
             for (uint i = 0; i * 4096L < node.Size; i++) {
-                uint block = DataBlock(node, i); int n = Math.Min(4096, data.Length - (int)i * 4096);
-                if (block != 0) Array.Copy(Read(block * 4096L, n), 0, data, (int)i * 4096, n);
+                uint block = DataBlock(node, i);
+                int size = (int)Math.Min(4096L, node.Size - i * 4096L);
+                if (block != 0) yield return Read(block * 4096L, size);
+                else if (size != 4096) yield return new byte[size];
+                else {
+                    if (zero == null) zero = new byte[4096];
+                    yield return zero;
+                }
+            }
+        }
+        public byte[] Content(Entry node) {
+            if (node.Size > 32 * 1024 * 1024) throw new IOException("Managed ext2 file exceeds 32 MiB: " + node.Path);
+            byte[] data = new byte[node.Size];
+            int at = 0;
+            foreach (byte[] block in ContentBlocks(node)) {
+                Array.Copy(block, 0, data, at, block.Length);
+                at += block.Length;
             }
             return data;
+        }
+        public string ContentSha256(Entry node) {
+            using (var hash = SHA256.Create()) {
+                foreach (byte[] block in ContentBlocks(node)) hash.TransformBlock(block, 0, block.Length, null, 0);
+                hash.TransformFinalBlock(new byte[0], 0, 0);
+                return BitConverter.ToString(hash.Hash).Replace("-", "").ToLowerInvariant();
+            }
         }
         public Dictionary<string, Entry> Children(Entry dir) {
             if (dir.Kind != 0x4000) throw new IOException("A managed parent is not a directory.");

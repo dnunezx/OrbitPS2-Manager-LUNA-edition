@@ -26,9 +26,12 @@ namespace NexusUpdate {
         const string LegacyBootPfs = "b1a6a16f87af43b6c739008e9c44adc4b3f3107572a4132ccb595e726fed0b8d";
         const string Lba48BootPfs = "dbab6dc8f4bd68995b7f5d1df5a19ca4db2d3e345a666007ab92773f70c5ff4b";
         const string Lba48PadBootPfs = "c2c0be9701b03c481fbf34f58390e5430ccbf83814694668b9f29f0acca8764e";
+        const string Lba48QuietBootPfs = "959fa333cf28e6e47e69cd8e43446788713497f9ba6ea93c778777d62faca13b";
         const string Lba48Kernel = "760c853e308cb3c2c8510b9e1ac3c6112223475ae077c2f2fa307fa9da108fb2";
         const string Lba48PadKernel = "692dbd6b41e1cab40cf18a4ced4620af04ebf11400c3e5d41eda474f01a9e5a1";
+        const string Lba48QuietKernel = "0d1aac649adb6fcf609e4b5bdfafff1103176cce8861d42a8998a36d7211b3bd";
         const int PadInstructionOffset = 1222936;
+        const int ConsoleInstructionOffset = 1117768;
         // Preview-only fixtures already excluded by prepare_hdd_package.py.
         // Pin the shipped bytes to evidence/nexus-combined-v01.json so a modified
         // backing image (which might contain saves) is never retired.
@@ -66,7 +69,7 @@ namespace NexusUpdate {
             return path == "/bn/bn" || path == "/bn/modules/player.so" || path == "/bn/data/tex/psbblogo.tm2" ||
                 path.StartsWith("/bn/script/", StringComparison.Ordinal) || path.StartsWith("/bn/nexus/", StringComparison.Ordinal);
         }
-        static string Signature(Ext2 fs, Entry node) { return node.Mode + ":" + Hash(fs.Content(node)); }
+        static string Signature(Ext2 fs, Entry node) { return node.Mode + ":" + fs.ContentSha256(node); }
         static string BootPfsHash(Stream disk) {
             const long bytes = BootPfsEnd - BootPfsStart;
             disk.Position = BootPfsStart;
@@ -157,33 +160,45 @@ namespace NexusUpdate {
                 return found;
             }
 
-            public string KernelHash(out long padAt) {
+            public string KernelHash(int locateAt, out long diskAt) {
                 byte[] kernel = ReadNode(Find(Find(rootZone, "p2lboot"), "vmlinux"), FileMode, KernelBytes,
-                                         PadInstructionOffset, out padAt);
+                                         locateAt, out diskAt);
                 return Hash(kernel);
             }
         }
 
+        static void StageKernelInstruction(Overlay output, long at, uint expected, byte replacement) {
+            if (at < BootPfsStart || at + 4 > BootPfsEnd || U32(output.Read(at, 4), 0) != expected)
+                throw new IOException("The installed kernel instruction differs. No data was written.");
+            output.Write(at, new byte[] { replacement });
+        }
+
         static string StageKernel(Stream source, Stream target, Overlay input, Overlay output) {
             string release = BootPfsHash(source);
-            bool padFix = release == Lba48PadBootPfs;
+            bool quiet = release == Lba48QuietBootPfs;
+            bool padFix = quiet || release == Lba48PadBootPfs;
             if (!padFix && release != Lba48BootPfs) return null;
+            string expectedKernel = quiet ? Lba48QuietKernel : padFix ? Lba48PadKernel : Lba48Kernel;
             // Journal, free-space and timestamp bytes can change after boot. Resolve
             // the named kernel before deciding which upgrade plan applies.
             string installed = null;
-            long padAt = -1;
+            long padAt = -1, consoleAt = -1;
             try {
-                installed = new BootPfs(output).KernelHash(out padAt);
+                var boot = new BootPfs(output);
+                installed = boot.KernelHash(PadInstructionOffset, out padAt);
+                if (quiet && (installed == Lba48PadKernel || installed == Lba48Kernel))
+                    boot.KernelHash(ConsoleInstructionOffset, out consoleAt);
             } catch (InvalidDataException) { /* Fall back to the exact upgrade profiles. */ }
-            if (installed == Lba48PadKernel || (!padFix && installed == Lba48Kernel)) return null;
-            if (padFix && installed == Lba48Kernel) {
-                if (padAt < BootPfsStart || padAt + 4 > BootPfsEnd || U32(output.Read(padAt, 4), 0) != 0x28430006)
-                    throw new IOException("The installed pad instruction differs. No data was written.");
-                output.Write(padAt, new byte[] { 4 });
-                return Lba48PadKernel;
+            if (installed == Lba48QuietKernel || (!quiet && installed == Lba48PadKernel) ||
+                (!padFix && installed == Lba48Kernel)) return null;
+            if (installed == Lba48PadKernel || installed == Lba48Kernel) {
+                if (quiet) StageKernelInstruction(output, consoleAt, 0x24020000, 1);
+                if (installed == Lba48Kernel) StageKernelInstruction(output, padAt, 0x28430006, 4);
+                return expectedKernel;
             }
             string bootHash = BootPfsHash(target);
-            if (bootHash == Lba48PadBootPfs || (!padFix && bootHash == Lba48BootPfs)) return null;
+            if (bootHash == Lba48QuietBootPfs || (!quiet && bootHash == Lba48PadBootPfs) ||
+                (!padFix && bootHash == Lba48BootPfs)) return null;
             if (bootHash != LegacyBootPfs)
                 throw new IOException("The installed kernel filesystem differs from the known upgrade layouts. No data was written.");
             // Journal kernel data and the associated PFS allocation changes together.
@@ -201,7 +216,7 @@ namespace NexusUpdate {
                     output.Write(at + offset, block);
                 }
             }
-            return padFix ? Lba48PadKernel : Lba48Kernel;
+            return expectedKernel;
         }
         public static Plan Build(Stream source, Stream target, string imageSha256) {
             if (source.Length != SystemBytes || target.Length < SystemBytes) throw new IOException("Update image bounds differ.");
@@ -234,7 +249,7 @@ namespace NexusUpdate {
             foreach (var obsolete in ObsoletePreviewFiles) {
                 Entry entry;
                 if (release.ContainsKey(obsolete.Key) || !installed.TryGetValue(obsolete.Key, out entry) || entry.Kind != 0x8000) continue;
-                if (Hash(dst.Content(entry)) == obsolete.Value && dst.RemoveRegularFile(entry)) removed.Add(entry.Path);
+                if (dst.ContentSha256(entry) == obsolete.Value && dst.RemoveRegularFile(entry)) removed.Add(entry.Path);
             }
             if (modified.Count != 0 || removed.Count != 0) dst.Finish();
             NexusInstall.Progress.Report("checking",0,0,"Checking the staged files and retained settings…");
@@ -356,7 +371,7 @@ namespace NexusUpdate {
                 NexusArchiveCapture.Reader.SurveySystem(target);
                 if (plan.KernelUpdated) {
                     long unused;
-                    if (new BootPfs(new Overlay(target)).KernelHash(out unused) != plan.KernelSha256)
+                    if (new BootPfs(new Overlay(target)).KernelHash(-1, out unused) != plan.KernelSha256)
                         throw new IOException("The updated kernel file readback differs.");
                 }
                 File.WriteAllText(Path.Combine(folder, "update-verified.flag"), DateTime.UtcNow.ToString("o"));
