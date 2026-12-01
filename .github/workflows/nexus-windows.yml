@@ -1,0 +1,57 @@
+name: Nexus Manager Windows
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [nexus-manager-source]
+    paths: ['package.json', '.github/workflows/nexus-windows.yml']
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: windows-latest
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: |
+            package-lock.json
+            angular/package-lock.json
+      - run: npm ci
+      - run: npm ci --prefix angular
+      - run: npm run build:info
+      - run: npm test
+      - run: npm run build --prefix angular
+      - run: npm run build
+      - run: node scripts/fetch-redumper.js --platform=win --arch=x64
+      - run: npx --no-install electron-builder --win --x64 --publish never
+        env:
+          CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+      - name: Stage Windows downloads
+        run: |
+          set -euo pipefail
+          shopt -s nullglob
+          version=$(node -p "require('./package.json').version")
+          prefix="OrbitPS2-Manager-LUNA-Edition-${version}-win-x64"
+          zip=(build/*.zip)
+          exe=(build/*.exe)
+          [[ ${#zip[@]} == 1 && ${#exe[@]} == 1 ]]
+          test -s build/win-unpacked/resources/redumper/bin/redumper.exe
+          diff -qr resources/nexus-installer build/win-unpacked/resources/nexus-installer
+          mkdir staged
+          cp "${zip[0]}" "staged/${prefix}-portable.zip"
+          cp "${exe[0]}" "staged/${prefix}-setup.exe"
+          (cd staged && sha256sum *.zip *.exe > SHA256SUMS.txt)
+      - uses: actions/upload-artifact@v4
+        with:
+          name: nexus-manager-windows-x64
+          path: staged/
+          if-no-files-found: error
+          compression-level: 0
