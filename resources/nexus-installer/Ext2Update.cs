@@ -9,8 +9,7 @@ using System.Security.Cryptography;
 using System.Text;
 
 namespace NexusUpdate {
-    // Version 2 packages can require checks on managed files. Only the Sony
-    // launcher may be changed in the Linux root by this contract.
+    // Version 2 packages can verify managed files and update the launcher in the Linux root.
     public sealed class RequiredComponent {
         public readonly string Path, Sha256;
         internal readonly string[] Previous;
@@ -21,7 +20,7 @@ namespace NexusUpdate {
     public sealed class PackageRequirements {
         internal const long LinuxRoot = 4299161600L, Dashboard = 4836032512L, ExtentBytes = 532676608L;
         internal const string Launcher = "/etc/rc.d/rc.bn", Poweroff = "/etc/rc.d/nexus-poweroff";
-        static readonly string[] SonyFiles = { Launcher, Poweroff, "/bn/bn", "/bn/nexus/music-refresh",
+        static readonly string[] RequiredFiles = { Launcher, Poweroff, "/bn/bn", "/bn/nexus/music-refresh",
             "/bn/modules/player.so", "/bn/nexus/library/ps1/worker" };
         readonly Dictionary<string, RequiredComponent> files;
 
@@ -29,11 +28,12 @@ namespace NexusUpdate {
             return value != null && value.Length == 64 && value.All(c => (c >= '0' && c <= '9') || (c >= 'a' && c <= 'f'));
         }
         public PackageRequirements(string profile, RequiredComponent[] components) {
-            if (profile != "sony-hdd" || components == null || components.Length != SonyFiles.Length)
+            if ((profile != "sony-hdd" && profile != "third-party-hdd") ||
+                    components == null || components.Length != RequiredFiles.Length)
                 throw new IOException("Unsupported or incomplete Nexus required-fix manifest.");
             files = new Dictionary<string, RequiredComponent>(StringComparer.Ordinal);
             foreach (var component in components) {
-                if (component == null || !SonyFiles.Contains(component.Path) || !Digest(component.Sha256) || files.ContainsKey(component.Path))
+                if (component == null || !RequiredFiles.Contains(component.Path) || !Digest(component.Sha256) || files.ContainsKey(component.Path))
                     throw new IOException("Unsupported or duplicate required component.");
                 var previous = component.Previous;
                 if (component.Path == Launcher ? previous.Length == 0 || previous.Length > 8 || previous.Any(h => !Digest(h)) ||
@@ -43,7 +43,7 @@ namespace NexusUpdate {
             }
         }
 
-        public string[] Paths { get { return (string[])SonyFiles.Clone(); } }
+        public string[] Paths { get { return (string[])RequiredFiles.Clone(); } }
         internal string Expected(string path) { return files[path].Sha256; }
         internal bool CanReplaceLauncher(string digest) { return files[Launcher].Previous.Contains(digest); }
         public Action<Stream> Verifier { get { return Verify; } }
@@ -53,7 +53,7 @@ namespace NexusUpdate {
         internal void Verify(Overlay disk) {
             var root = new Ext2(disk, LinuxRoot, ExtentBytes);
             var dashboard = new Ext2(disk, Dashboard, ExtentBytes);
-            foreach (string path in SonyFiles)
+            foreach (string path in RequiredFiles)
                 VerifyFile(path.StartsWith("/etc/", StringComparison.Ordinal) ? root : dashboard, path);
         }
 

@@ -242,11 +242,11 @@ namespace NexusUpdate {
             var to = installed.Find(LauncherPath);
             if (from == null || to == null || from.Kind != 0x8000 || to.Mode != from.Mode ||
                 release.ContentSha256(from) != expected)
-                throw new IOException("The Sony Linux launcher differs from the supported update layout.");
+                throw new IOException("The Linux launcher differs from the supported update layout.");
             string hash = installed.ContentSha256(to);
             bool known = requirements == null ? hash == SonyOldLauncher || hash == SonyShutdownLauncher : requirements.CanReplaceLauncher(hash);
             if (hash != expected && !known)
-                throw new IOException("The installed Sony launcher has unrecognized changes. Update only left the drive unchanged.");
+                throw new IOException("The installed Linux launcher has unrecognized changes. Update only left the drive unchanged.");
             if (requirements == null) {
                 var poweroff = installed.Find(SonyPoweroff);
                 if (poweroff == null || poweroff.Kind != 0x8000 || (poweroff.Mode & 0x49) != 0x49 ||
@@ -256,7 +256,7 @@ namespace NexusUpdate {
             if (hash == expected) return null;
             long dataAt = installed.ReplaceSingleBlock(to, release.Content(from));
             if (installed.ContentSha256(installed.Find(LauncherPath)) != expected)
-                throw new IOException("The staged Sony launcher differs from the release.");
+                throw new IOException("The staged Linux launcher differs from the release.");
             return dataAt;
         }
 
@@ -333,7 +333,7 @@ namespace NexusUpdate {
             List<Change> changes = output.Changes();
             if (changes.Count > 32768) throw new IOException("Update exceeds the bounded 128 MiB change limit.");
             if (sonyLauncherData.HasValue && changes.Count(c => InLinuxRoot(c.Offset)) != 2)
-                throw new IOException("Sony launcher update must change only its contents and inode size.");
+                throw new IOException("The launcher update must change only its contents and inode size.");
             foreach (Change c in changes) {
                 long at = c.Offset;
                 if (!(at >= Dashboard && at + 4096 <= Dashboard + DashboardBytes) &&
@@ -529,23 +529,6 @@ namespace NexusUpdate {
 
 namespace NexusInstall {
     public static partial class Writer {
-        // Device length comes from IOCTL_DISK_GET_LENGTH_INFO, rather than
-        // FileStream.Length/GetFileSize on a Windows raw device handle.
-        sealed class UpdateDeviceView : Stream {
-            readonly FileStream disk;
-            readonly long length;
-            public UpdateDeviceView(FileStream disk, long length) { this.disk = disk; this.length = length; }
-            public override bool CanRead { get { return true; } }
-            public override bool CanWrite { get { return true; } }
-            public override bool CanSeek { get { return true; } }
-            public override long Length { get { return length; } }
-            public override long Position { get { return disk.Position; } set { disk.Position = value; } }
-            public override long Seek(long at, SeekOrigin origin) { return disk.Seek(at, origin); }
-            public override int Read(byte[] buffer, int offset, int count) { return disk.Read(buffer, offset, count); }
-            public override void Write(byte[] buffer, int offset, int count) { disk.Write(buffer, offset, count); }
-            public override void Flush() { disk.Flush(true); }
-            public override void SetLength(long n) { throw new NotSupportedException(); }
-        }
         public static NexusUpdate.Plan UpdateInstalled(int number, string serial, long diskBytes, string imagePath, string imageSha256, string folder, string rollbackJournal) {
             return UpdateInstalled(number, serial, diskBytes, imagePath, imageSha256, folder, rollbackJournal, null);
         }
@@ -559,7 +542,7 @@ namespace NexusInstall {
                     BitConverter.ToUInt32(geometry, 20) != 512 || (BitConverter.ToUInt64(attributes, 8) & 3) != 1 ||
                     !string.Equals(StorageSerial(handle), serial, StringComparison.OrdinalIgnoreCase)) throw new IOException("Opened update target identity, geometry or offline state changed.");
                 using (var raw = new FileStream(handle, FileAccess.ReadWrite, 1, false)) {
-                    var disk = new UpdateDeviceView(raw, diskBytes);
+                    var disk = new DeviceView(raw, diskBytes);
                     if (!string.IsNullOrEmpty(rollbackJournal)) { NexusUpdate.Engine.Rollback(disk, rollbackJournal); return null; }
                     NexusArchiveCapture.Reader.SurveyInstalled(disk, diskBytes);
                     var plan = NexusUpdate.Engine.Build(source, disk, imageSha256, requirements);

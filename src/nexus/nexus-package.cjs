@@ -19,7 +19,7 @@ function validDigest(value) {
 }
 
 function validRequirements(required) {
-  return required?.profile === 'sony-hdd' && Array.isArray(required.components) &&
+  return ['sony-hdd', 'third-party-hdd'].includes(required?.profile) && Array.isArray(required.components) &&
     required.components.length === 6 && required.components.every(component =>
       typeof component?.path === 'string' && validDigest(component.sha256) &&
       (component.previousSha256 === undefined ||

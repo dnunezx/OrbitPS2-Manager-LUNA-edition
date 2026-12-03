@@ -155,7 +155,11 @@ namespace NexusInstall {
                 if (root[i] != actual[i]) throw new IOException("The hybrid MBR readback differs.");
             disk.Position = 0;
             string sha = HashProgress(disk, HybridSystemBytes,"final-readback",0,HybridSystemBytes);
-            if (verifyRequired != null) verifyRequired(disk);
+            if (verifyRequired != null) {
+                Stage(folder, "Verifying the required files on the installed disk");
+                Progress.Report("verifying-components",0,0,"Checking required Nexus files…");
+                verifyRequired(new DeviceView(disk, diskBytes));
+            }
             Stage(folder, "System, MBR and game volume verified. The drive remains offline.");
             return new Result { ReadbackSha256 = sha, ImageBytes = HybridSystemBytes, DiskBytes = diskBytes,
                                 FlushCompleted = true, OldGptTailCleared = fresh, RequiredComponentsVerified = verifyRequired != null };

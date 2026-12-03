@@ -59,6 +59,29 @@ namespace NexusInstall {
         // nonempty Read/Write calls. Raw disks may reject reads beyond their
         // final sector instead of returning a short read like regular files.
         public const int DeviceStreamBufferBytes = 1;
+
+        // FileStream.Length uses GetFileSize, which raw Windows disk handles
+        // can reject. Use the capacity checked through the disk length IOCTL.
+        sealed class DeviceView : Stream {
+            readonly Stream disk;
+            readonly long length;
+            public DeviceView(Stream disk, long length) { this.disk = disk; this.length = length; }
+            public override bool CanRead { get { return disk.CanRead; } }
+            public override bool CanWrite { get { return disk.CanWrite; } }
+            public override bool CanSeek { get { return disk.CanSeek; } }
+            public override long Length { get { return length; } }
+            public override long Position { get { return disk.Position; } set { disk.Position = value; } }
+            public override long Seek(long at, SeekOrigin origin) { return disk.Seek(at, origin); }
+            public override int Read(byte[] buffer, int offset, int count) { return disk.Read(buffer, offset, count); }
+            public override void Write(byte[] buffer, int offset, int count) { disk.Write(buffer, offset, count); }
+            public override void Flush() {
+                var file = disk as FileStream;
+                if (file != null) file.Flush(true);
+                else disk.Flush();
+            }
+            public override void SetLength(long n) { throw new NotSupportedException(); }
+        }
+
         [DllImport("kernel32.dll", CharSet=CharSet.Unicode, SetLastError=true)]
         static extern SafeFileHandle CreateFile(string name, uint access, uint share,
             IntPtr security, uint creation, uint flags, IntPtr template);

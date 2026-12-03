@@ -4,7 +4,7 @@ function Get-NexusPackageRequirements($Package) {
         if ($null -ne $Package.required) { throw 'Required fixes need a version 2 Nexus package.' }
         return $null
     }
-    if ($Package.version -ne 2 -or $Package.required.profile -cne 'sony-hdd' -or
+    if ($Package.version -ne 2 -or $Package.required.profile -cnotin @('sony-hdd', 'third-party-hdd') -or
         $Package.required.components -isnot [array]) { throw 'Unsupported Nexus required-fix manifest.' }
     $components = [NexusUpdate.RequiredComponent[]]@(foreach ($item in $Package.required.components) {
         if ($item.path -isnot [string] -or $item.sha256 -isnot [string] -or
