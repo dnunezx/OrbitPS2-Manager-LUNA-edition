@@ -1,9 +1,7 @@
 import {
   ChangeDetectionStrategy,
-  ChangeDetectorRef,
   Component,
   computed,
-  inject,
   input,
   output,
 } from '@angular/core';
@@ -13,13 +11,13 @@ import { LibraryService } from '@shared/services/library.service';
 import { JobsService } from '@shared/services/jobs.service';
 import { ConfirmDialogService } from '@shared/services/confirm-dialog.service';
 import { LucideAngularModule } from 'lucide-angular';
-import { GameCfgDialogComponent } from '../game-cfg-dialog/game-cfg-dialog.component';
-import { LibraryRenameDialogComponent } from '../rename-dialog/rename-dialog.component';
-import { Ps1DeleteDialogComponent } from '../ps1-delete-dialog/ps1-delete-dialog.component';
-import { AppDeleteDialogComponent } from '../app-delete-dialog/app-delete-dialog.component';
-import { ArtworkWizardDialogComponent } from '../artwork-wizard-dialog/artwork-wizard-dialog.component';
 
 export type GamecardViewMode = 'grid' | 'list';
+
+export type GameDialogRequest = { game: Game } & (
+  | { kind: 'settings' | 'rename' | 'artwork' }
+  | { kind: 'delete-ps1' | 'delete-app'; deleteArtwork: boolean }
+);
 
 /**
  * Displays a single game in either grid or list view.
@@ -32,11 +30,6 @@ export type GamecardViewMode = 'grid' | 'list';
   selector: 'app-gamecard',
   imports: [
     LucideAngularModule,
-    GameCfgDialogComponent,
-    LibraryRenameDialogComponent,
-    Ps1DeleteDialogComponent,
-    AppDeleteDialogComponent,
-    ArtworkWizardDialogComponent,
   ],
   templateUrl: './gamecard.component.html',
   styleUrl: './gamecard.component.scss',
@@ -51,6 +44,7 @@ export class GamecardComponent {
 
   /** Emitted when the user clicks the card body to view details. */
   readonly viewDetails = output<Game>();
+  readonly dialogRequested = output<GameDialogRequest>();
 
   // ── Artwork ──────────────────────────────────────────────────────────
 
@@ -160,30 +154,8 @@ export class GamecardComponent {
     return 'Rename to convention…';
   });
 
-  // ── Dialog visibility state ──────────────────────────────────────────
-
-  /** Whether the game-config dialog is open. */
-  public showCfg = false;
-
-  /** Whether the rename dialog is open. */
-  public showRename = false;
-
-  /** Whether the PS1 delete-progress dialog is open. */
-  public showDeleteDialog = false;
-
-  /** Whether the App delete-progress dialog is open. */
-  public showAppDeleteDialog = false;
-
-  /** Whether the artwork wizard dialog is open. */
-  public showArtworkWizard = false;
-
-  /** Whether the user opted to delete artwork alongside the game. */
-  public deleteArtwork = false;
-
-  private readonly _cdr = inject(ChangeDetectorRef);
-
   constructor(
-    public readonly _libraryService: LibraryService,
+    private readonly _libraryService: LibraryService,
     private readonly _jobs: JobsService,
     private readonly _confirm: ConfirmDialogService,
   ) { }
@@ -192,15 +164,14 @@ export class GamecardComponent {
 
   /** Open the game configuration editor dialog. */
   openCfg() {
-    if (this.game()) this.showCfg = true;
+    const game = this.game();
+    if (game) this.dialogRequested.emit({ kind: 'settings', game });
   }
 
   /** Open the rename dialog to rename the game file. */
   openRename() {
-    if (this.game()) {
-      this.showRename = true;
-      this._cdr.markForCheck();
-    }
+    const game = this.game();
+    if (game) this.dialogRequested.emit({ kind: 'rename', game });
   }
 
   /**
@@ -208,11 +179,8 @@ export class GamecardComponent {
    * Regular ELF apps are skipped — they have no artwork source.
    */
   fetchArtwork() {
-    const g = this.game();
-    if (!g) return;
-    if (this.isApp()) return;
-    this.showArtworkWizard = true;
-    this._cdr.markForCheck();
+    const game = this.game();
+    if (game && !this.isApp()) this.dialogRequested.emit({ kind: 'artwork', game });
   }
 
   /** Enqueue a ZSO compression job for a PS2 ISO. */
@@ -309,9 +277,7 @@ export class GamecardComponent {
         toggleLabel: 'Also delete game artwork',
       });
       if (result.confirmed) {
-        this.deleteArtwork = result.checked;
-        this.showDeleteDialog = true;
-        this._cdr.markForCheck();
+        this.dialogRequested.emit({ kind: 'delete-ps1', game: g, deleteArtwork: result.checked });
       }
       return;
     }
@@ -324,9 +290,7 @@ export class GamecardComponent {
         toggleLabel: 'Also delete game artwork',
       });
       if (result.confirmed) {
-        this.deleteArtwork = result.checked;
-        this.showAppDeleteDialog = true;
-        this._cdr.markForCheck();
+        this.dialogRequested.emit({ kind: 'delete-app', game: g, deleteArtwork: result.checked });
       }
       return;
     }

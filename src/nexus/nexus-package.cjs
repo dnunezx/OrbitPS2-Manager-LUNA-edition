@@ -18,6 +18,14 @@ function validDigest(value) {
   return typeof value === 'string' && /^[0-9a-f]{64}$/.test(value);
 }
 
+function validRequirements(required) {
+  return required?.profile === 'sony-hdd' && Array.isArray(required.components) &&
+    required.components.length === 6 && required.components.every(component =>
+      typeof component?.path === 'string' && validDigest(component.sha256) &&
+      (component.previousSha256 === undefined ||
+       (Array.isArray(component.previousSha256) && component.previousSha256.every(validDigest))));
+}
+
 async function localFile(folder, name, bytes) {
   const file = path.join(folder, name);
   const stat = await fs.lstat(file);
@@ -54,7 +62,8 @@ async function readPackage(selectedImage) {
   }
   const raw = await fs.readFile(manifest);
   const doc = JSON.parse(raw.toString('utf8'));
-  if (doc?.format !== 'nexus-hdd-package' || doc.version !== 1 ||
+  if (doc?.format !== 'nexus-hdd-package' || ![1, 2].includes(doc.version) ||
+      (doc.version === 2 ? !validRequirements(doc.required) : doc.required !== undefined) ||
       typeof doc.release !== 'string' || !/^[A-Za-z0-9][A-Za-z0-9._ -]{0,79}$/.test(doc.release) ||
       !validName(doc.system?.name, '.img') || !validDigest(doc.system.sha256) ||
       !validDigest(doc.system.bodySha256) || doc.system.bytes !== systemBytes ||

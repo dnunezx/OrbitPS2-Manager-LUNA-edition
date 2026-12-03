@@ -258,7 +258,7 @@ declare interface Window {
     /** Remove all PS1 import progress listeners. */
     removeAllPs1ImportProgressListeners: () => void;
 
-    /** Import a PS2 CD game (cue → ISO + CFG). */
+    /** Import a PS2 CD game from ISO or CUE. */
     importPs2CdGame: (
       cueFilePath: string,
       oplRoot: string,
@@ -613,4 +613,3 @@ declare interface AppSettings {
   /** UI color theme. "system" follows the OS light/dark preference (OrbitPS2 only). */
   theme: 'orbitps2' | 'orbitps2-light' | 'legacy' | 'system';
 }
-

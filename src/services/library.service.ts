@@ -512,8 +512,8 @@ export async function openAskGameFiles(
   const filters = [];
   if (isGameCd) {
     filters.push({
-      name: "CUE Files",
-      extensions: isGamePsx ? ["cue", "bin", "zip", "vcd"] : ["cue"],
+      name: isGamePsx ? "CUE Files" : "ISO/CUE Files",
+      extensions: isGamePsx ? ["cue", "bin", "zip", "vcd"] : ["iso", "cue"],
     });
   }
   if (isGameDvd) {

@@ -52,6 +52,7 @@ namespace NexusInstall {
         public long DiskBytes;
         public bool OldGptTailCleared;
         public bool FlushCompleted;
+        public bool RequiredComponentsVerified;
     }
     public static partial class Writer {
         // A one-byte FileStream buffer disables managed read-ahead for all

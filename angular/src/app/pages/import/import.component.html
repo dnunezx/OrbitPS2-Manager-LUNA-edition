@@ -33,7 +33,7 @@
           >
             <i-lucide name="disc-2" size="22"></i-lucide>
             <span class="font-semibold">PS2 CD</span>
-            <span class="type-sub">.bin / .cue</span>
+            <span class="type-sub">.iso / .bin + .cue</span>
           </button>
           <button
             class="type-card"
@@ -241,8 +241,11 @@
 
         <p class="mb-3 text-sm text-base-content/55">
           Pick the
-          {{ isApp ? ".elf file(s)" : isGamePsx ? ".cue, .bin, .zip or .vcd file(s)" : isGameCd ? ".cue file(s)" : ".iso / .zso file(s)" }}
+          {{ isApp ? ".elf file(s)" : isGamePsx ? ".cue, .bin, .zip or .vcd file(s)" : isGameCd ? ".iso or .cue file(s)" : ".iso / .zso file(s)" }}
           to import. You can select multiple at once.
+          @if (isGameCd) {
+          <span class="block text-base-content/40">For BIN/CUE images, select the CUE file and keep its BIN tracks beside it.</span>
+          }
           @if (isGamePsx) {
           <span class="block text-base-content/40">BIN tracks need a matching CUE. Archives may contain CUE/BIN discs or VCDs; select the discs you want below.</span>
           }

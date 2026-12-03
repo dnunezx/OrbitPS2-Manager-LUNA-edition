@@ -34,7 +34,7 @@ Go to the **Import** page and follow the three steps:
    | Type | Accepts | What happens |
    |------|---------|--------------|
    | **PS2 DVD** | `.iso` / `.zso` | Copied into `DVD/` |
-   | **PS2 CD** | `.bin` / `.cue` | Converted to a single `.iso` in `CD/` |
+   | **PS2 CD** | ISO or CUE with matching BIN files | Copied or converted to one ISO in `CD/` |
    | **PS1 / POPS** | `.cue` / `.zip` | Converted to `.vcd`, plus a launcher (see below) |
    | **App / Homebrew** | `.elf` | Copied into its own `APPS/` folder with a `title.cfg` launcher |
 

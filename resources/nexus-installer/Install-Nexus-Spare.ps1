@@ -112,7 +112,7 @@ try {
     if ($manifestHash -cne $ManifestSha256) { throw 'The manifest changed after Orbit verified it.' }
     $package = [Text.Encoding]::UTF8.GetString($raw) | ConvertFrom-Json
     $metaPin = 'ab9139d54a12f7fee41cdf7b87f7e2a9222d7de36cc4396f9c07f3622882bded'
-    if ($package.format -cne 'nexus-hdd-package' -or $package.version -ne 1 -or
+    if ($package.format -cne 'nexus-hdd-package' -or $package.version -notin (1,2) -or
         $package.release -cnotmatch '^[A-Za-z0-9][A-Za-z0-9._ -]{0,79}$' -or
         $package.system.name -cne [IO.Path]::GetFileName($system) -or $package.system.bytes -ne 7516192768 -or
         $package.system.sha256 -cnotmatch '^[0-9a-f]{64}$' -or
@@ -127,7 +127,11 @@ try {
     Write-Host ('Operation records: '+$journal)
     $baseWriter = Join-Path $PSScriptRoot 'HddImageWriter.cs'
     if (!(Test-Path -LiteralPath $baseWriter -PathType Leaf)) { $baseWriter = Join-Path $PSScriptRoot '../HddImageWriter.cs' }
-    Add-Type -Path @($baseWriter, (Join-Path $PSScriptRoot 'NexusDiskGeometry.cs'), (Join-Path $PSScriptRoot 'ExfatFormat.cs'), (Join-Path $PSScriptRoot 'BlankHddWriter.cs'))
+    Add-Type -Path @($baseWriter, (Join-Path $PSScriptRoot 'NexusDiskGeometry.cs'), (Join-Path $PSScriptRoot 'ExfatFormat.cs'),
+        (Join-Path $PSScriptRoot 'BlankHddWriter.cs'), (Join-Path $PSScriptRoot 'Ext2Update.cs'))
+    . (Join-Path $PSScriptRoot 'Nexus-PackageRequirements.ps1')
+    $requirements = Get-NexusPackageRequirements $package
+    $verifyRequired = if ($requirements) { $requirements.Verifier } else { $null }
     if($gui){[NexusInstall.Progress]::Configure($gui.folder,$gui.id,'fresh')}
     Write-Host ('Verifying ' + $system)
     if(!$gui){[NexusInstall.Writer]::VerifyBlankPackage($system, [string]$package.system.sha256, $metadata, $metaPin, $journal)}
@@ -165,8 +169,9 @@ try {
     $identity | ConvertTo-Json | Set-Content -LiteralPath (Join-Path $journal 'target.json') -Encoding utf8
     Write-Host 'Writing and verifying. Keep the drive connected.'
     $result = [NexusInstall.Writer]::InstallFreshHybrid([int]$disk.Number, $identity.Serial, $identity.Size, $system,
-        [string]$package.system.sha256, $metadata, $metaPin, $journal)
+        [string]$package.system.sha256, $metadata, $metaPin, $journal, $verifyRequired)
     $status = [ordered]@{ completed = $true; mode='format-and-install-fresh'; target = $identity; package_sha256 = $package.system.sha256; result = $result }
+    if ($requirements) { $status.required_components = $requirements.Paths }
     $status | ConvertTo-Json -Depth 5 | Set-Content -LiteralPath (Join-Path $journal 'status.json') -Encoding utf8
     if($gui){Write-Host "Writes verified. Finishing the operation. Receipt $journal\status.json"}
     else{Write-Host "Install verified. The disk is offline. Receipt $journal\status.json"}

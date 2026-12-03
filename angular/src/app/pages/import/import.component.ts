@@ -276,7 +276,7 @@ export class ImportComponent implements OnInit, OnDestroy {
           path,
           fileName,
           gameId: res.gameId || '',
-          gameName: res.gameName || fileName.replace(/\.(cue|vcd)$/i, '').replace(/^[A-Z]{4}_\d{3}\.\d{2}\./i, ''),
+          gameName: res.gameName || fileName.replace(/\.(cue|vcd|iso|zso)$/i, '').replace(/^[A-Z]{4}_\d{3}\.\d{2}\./i, ''),
           detected: true,
           invalid: false,
         };

@@ -57,12 +57,17 @@ namespace NexusInstall {
         // Uses the same region order for a disposable test stream and the raw disk.
         public static Result WriteBlankHybrid(Stream system, Stream metadata, Stream disk, Action flush, long diskBytes,
                                               string imagePin, string metadataPin, string folder) {
-            return WriteHybrid(system, metadata, disk, flush, diskBytes, imagePin, metadataPin, folder, false);
+            return WriteHybrid(system, metadata, disk, flush, diskBytes, imagePin, metadataPin, folder, false, null);
         }
 
         public static Result WriteFreshHybrid(Stream system, Stream metadata, Stream disk, Action flush, long diskBytes,
                                               string imagePin, string metadataPin, string folder) {
-            return WriteHybrid(system, metadata, disk, flush, diskBytes, imagePin, metadataPin, folder, true);
+            return WriteFreshHybrid(system, metadata, disk, flush, diskBytes, imagePin, metadataPin, folder, null);
+        }
+
+        public static Result WriteFreshHybrid(Stream system, Stream metadata, Stream disk, Action flush, long diskBytes,
+                                              string imagePin, string metadataPin, string folder, Action<Stream> verifyRequired) {
+            return WriteHybrid(system, metadata, disk, flush, diskBytes, imagePin, metadataPin, folder, true, verifyRequired);
         }
 
         static void ClearRegion(Stream disk, long offset, long bytes, byte[] zero,long before,long total) {
@@ -77,9 +82,10 @@ namespace NexusInstall {
         }
 
         static Result WriteHybrid(Stream system, Stream metadata, Stream disk, Action flush, long diskBytes,
-                                  string imagePin, string metadataPin, string folder, bool fresh) {
+                                  string imagePin, string metadataPin, string folder, bool fresh, Action<Stream> verifyRequired) {
             if (!DiskGeometry.Supports(diskBytes)) throw new IOException("The target capacity is outside the supported Nexus range.");
             ValidateHybridInputs(system, metadata, imagePin, metadataPin, folder);
+            if (verifyRequired != null) verifyRequired(system);
             byte[] root = new byte[1024];
             system.Position = 0;
             ReadExactly(system, root);
@@ -149,13 +155,19 @@ namespace NexusInstall {
                 if (root[i] != actual[i]) throw new IOException("The hybrid MBR readback differs.");
             disk.Position = 0;
             string sha = HashProgress(disk, HybridSystemBytes,"final-readback",0,HybridSystemBytes);
+            if (verifyRequired != null) verifyRequired(disk);
             Stage(folder, "System, MBR and game volume verified. The drive remains offline.");
             return new Result { ReadbackSha256 = sha, ImageBytes = HybridSystemBytes, DiskBytes = diskBytes,
-                                FlushCompleted = true, OldGptTailCleared = fresh };
+                                FlushCompleted = true, OldGptTailCleared = fresh, RequiredComponentsVerified = verifyRequired != null };
         }
 
         public static Result InstallFreshHybrid(int number, string serial, long expectedBytes, string imagePath, string imagePin,
                                                 string metadataPath, string metadataPin, string folder) {
+            return InstallFreshHybrid(number, serial, expectedBytes, imagePath, imagePin, metadataPath, metadataPin, folder, null);
+        }
+
+        public static Result InstallFreshHybrid(int number, string serial, long expectedBytes, string imagePath, string imagePin,
+                                                string metadataPath, string metadataPin, string folder, Action<Stream> verifyRequired) {
             if (number < 0 || string.IsNullOrWhiteSpace(serial) || !DiskGeometry.Supports(expectedBytes)) throw new ArgumentException("Invalid physical identity or capacity.");
             string physical = @"\\.\PhysicalDrive" + number;
             using (var system = File.OpenRead(imagePath))
@@ -170,7 +182,7 @@ namespace NexusInstall {
                     !string.Equals(StorageSerial(handle), serial, StringComparison.OrdinalIgnoreCase))
                     throw new IOException("Opened disk identity, geometry or offline state differs.");
                 using (var disk = new FileStream(handle, FileAccess.ReadWrite, DeviceStreamBufferBytes, false))
-                    return WriteFreshHybrid(system, metadata, disk, () => disk.Flush(true), expectedBytes, imagePin, metadataPin, folder);
+                    return WriteFreshHybrid(system, metadata, disk, () => disk.Flush(true), expectedBytes, imagePin, metadataPin, folder, verifyRequired);
             }
         }
     }

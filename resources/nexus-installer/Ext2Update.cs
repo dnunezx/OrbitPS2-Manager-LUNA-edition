@@ -9,6 +9,60 @@ using System.Security.Cryptography;
 using System.Text;
 
 namespace NexusUpdate {
+    // Version 2 packages can require checks on managed files. Only the Sony
+    // launcher may be changed in the Linux root by this contract.
+    public sealed class RequiredComponent {
+        public readonly string Path, Sha256;
+        internal readonly string[] Previous;
+        public RequiredComponent(string path, string sha256, string[] previous) {
+            Path = path; Sha256 = sha256; Previous = previous == null ? new string[0] : (string[])previous.Clone();
+        }
+    }
+    public sealed class PackageRequirements {
+        internal const long LinuxRoot = 4299161600L, Dashboard = 4836032512L, ExtentBytes = 532676608L;
+        internal const string Launcher = "/etc/rc.d/rc.bn", Poweroff = "/etc/rc.d/nexus-poweroff";
+        static readonly string[] SonyFiles = { Launcher, Poweroff, "/bn/bn", "/bn/nexus/music-refresh",
+            "/bn/modules/player.so", "/bn/nexus/library/ps1/worker" };
+        readonly Dictionary<string, RequiredComponent> files;
+
+        static bool Digest(string value) {
+            return value != null && value.Length == 64 && value.All(c => (c >= '0' && c <= '9') || (c >= 'a' && c <= 'f'));
+        }
+        public PackageRequirements(string profile, RequiredComponent[] components) {
+            if (profile != "sony-hdd" || components == null || components.Length != SonyFiles.Length)
+                throw new IOException("Unsupported or incomplete Nexus required-fix manifest.");
+            files = new Dictionary<string, RequiredComponent>(StringComparer.Ordinal);
+            foreach (var component in components) {
+                if (component == null || !SonyFiles.Contains(component.Path) || !Digest(component.Sha256) || files.ContainsKey(component.Path))
+                    throw new IOException("Unsupported or duplicate required component.");
+                var previous = component.Previous;
+                if (component.Path == Launcher ? previous.Length == 0 || previous.Length > 8 || previous.Any(h => !Digest(h)) ||
+                        previous.Contains(component.Sha256) || previous.Distinct().Count() != previous.Length : previous.Length != 0)
+                    throw new IOException("Invalid permitted predecessor hashes for " + component.Path + ".");
+                files.Add(component.Path, component);
+            }
+        }
+
+        public string[] Paths { get { return (string[])SonyFiles.Clone(); } }
+        internal string Expected(string path) { return files[path].Sha256; }
+        internal bool CanReplaceLauncher(string digest) { return files[Launcher].Previous.Contains(digest); }
+        public Action<Stream> Verifier { get { return Verify; } }
+
+        public void Verify(Stream disk) { Verify(new Overlay(disk)); }
+
+        internal void Verify(Overlay disk) {
+            var root = new Ext2(disk, LinuxRoot, ExtentBytes);
+            var dashboard = new Ext2(disk, Dashboard, ExtentBytes);
+            foreach (string path in SonyFiles)
+                VerifyFile(path.StartsWith("/etc/", StringComparison.Ordinal) ? root : dashboard, path);
+        }
+
+        internal void VerifyFile(Ext2 volume, string path) {
+            var entry = volume.Find(path);
+            if (entry == null || entry.Kind != 0x8000 || (entry.Mode & 0x40) == 0 || volume.ContentSha256(entry) != Expected(path))
+                throw new IOException("Required Nexus component is missing, has the wrong mode, or differs: " + path + ".");
+        }
+    }
     public sealed class Change {
         public long Offset;
         public byte[] Before, After;
@@ -322,6 +376,22 @@ namespace NexusUpdate {
                 Save(current); AddChild(parent, path.Substring(slash + 1), current);
             }
             SetContent(current, data, source.Mode); return true;
+        }
+        internal long ReplaceSingleBlock(Entry node, byte[] data) {
+            uint size = U32(node.Inode, 4);
+            if (node.Kind != 0x8000 || U16(node.Inode, 26) != 1 || size == 0 || size > BlockSize ||
+                data.Length == 0 || data.Length > BlockSize || U32(node.Inode, 28) != BlockSize / 512 ||
+                U32(node.Inode, 104) != 0 || (U32(node.Inode, 32) & 0x00081000) != 0)
+                throw new IOException("Launcher must occupy a single allocated ext2 block.");
+            uint block = DataBlock(node, 0);
+            CheckBlock(block);
+            long at = block * (long)BlockSize;
+            var contents = new byte[BlockSize];
+            Array.Copy(data, contents, data.Length);
+            Write(at, contents);
+            Array.Copy(BitConverter.GetBytes((uint)data.Length), 0, node.Inode, 4, 4);
+            Save(node);
+            return origin + at;
         }
         public bool RemoveRegularFile(Entry node) {
             if (node.Kind != 0x8000 || U16(node.Inode, 26) != 1) return false;

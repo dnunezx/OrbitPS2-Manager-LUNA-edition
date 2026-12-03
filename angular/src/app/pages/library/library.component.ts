@@ -3,9 +3,14 @@ import { Router } from '@angular/router';
 import {
   GamecardComponent,
   GamecardViewMode,
+  GameDialogRequest,
 } from './components/gamecard/gamecard.component';
 import { LibraryRenameDialogComponent } from './components/rename-dialog/rename-dialog.component';
 import { ArtworkBulkDialogComponent } from './components/artwork-bulk-dialog/artwork-bulk-dialog.component';
+import { GameCfgDialogComponent } from './components/game-cfg-dialog/game-cfg-dialog.component';
+import { ArtworkWizardDialogComponent } from './components/artwork-wizard-dialog/artwork-wizard-dialog.component';
+import { Ps1DeleteDialogComponent } from './components/ps1-delete-dialog/ps1-delete-dialog.component';
+import { AppDeleteDialogComponent } from './components/app-delete-dialog/app-delete-dialog.component';
 import { LibraryService } from '../../shared/services/library.service';
 import { JobsService } from '../../shared/services/jobs.service';
 import { AsyncPipe } from '@angular/common';
@@ -22,6 +27,10 @@ type SortMode = 'title-asc' | 'title-desc' | 'gameId-asc' | 'gameId-desc';
     GamecardComponent,
     LibraryRenameDialogComponent,
     ArtworkBulkDialogComponent,
+    GameCfgDialogComponent,
+    ArtworkWizardDialogComponent,
+    Ps1DeleteDialogComponent,
+    AppDeleteDialogComponent,
     AsyncPipe,
     LucideAngularModule,
   ],
@@ -31,6 +40,7 @@ type SortMode = 'title-asc' | 'title-desc' | 'gameId-asc' | 'gameId-desc';
 export class LibraryComponent {
   public showRenameDialog = false;
   public showArtworkBulkDialog = false;
+  public gameDialog: GameDialogRequest | null = null;
 
   constructor(
     public readonly _libraryService: LibraryService,
@@ -46,6 +56,12 @@ export class LibraryComponent {
     this._libraryService.selectGame(game);
     this._libraryService.returnTab = this.gameSystemToTab(game.system);
     this._router.navigate(['/library/details']);
+  }
+
+  closeGameDialog() {
+    const kind = this.gameDialog?.kind;
+    this.gameDialog = null;
+    if (kind && kind !== 'artwork') this._libraryService.refreshGamesFiles();
   }
 
   openRenameDialog() {

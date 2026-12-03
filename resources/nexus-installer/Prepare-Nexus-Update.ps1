@@ -52,7 +52,7 @@ try {
     if ($item.Length -gt 65536 -or $item.PSIsContainer -or ($item.Attributes -band [IO.FileAttributes]::ReparsePoint)) { throw 'Invalid manifest.' }
     if ((Get-FileHash -LiteralPath $manifest -Algorithm SHA256).Hash -ine $ManifestSha256) { throw 'Manifest changed after image selection.' }
     $package = Get-Content -LiteralPath $manifest -Raw | ConvertFrom-Json
-    if ($package.format -cne 'nexus-hdd-package' -or $package.version -ne 1 -or $package.system.name -cne $image.Name -or
+    if ($package.format -cne 'nexus-hdd-package' -or $package.version -notin (1,2) -or $package.system.name -cne $image.Name -or
         $package.system.bytes -ne $image.Length -or $package.system.sha256 -cnotmatch '^[0-9a-f]{64}$') { throw 'Unsupported Nexus package.' }
     Write-Host ('Verifying selected release ' + $package.release)
     if (!$gui -and (Get-FileHash -LiteralPath $image.FullName -Algorithm SHA256).Hash -ine $package.system.sha256) { throw 'Selected image checksum differs.' }
@@ -87,13 +87,16 @@ try {
     try { $targetFile.Write($targetReceipt, 0, $targetReceipt.Length); $targetFile.Flush($true) } finally { $targetFile.Dispose() }
     $reader = Join-Path $PSScriptRoot 'ArchiveCapture.cs'
     if (!(Test-Path -LiteralPath $reader)) { $reader = Join-Path $PSScriptRoot '../ArchiveCapture.cs' }
-    $compile = @($reader, (Join-Path $PSScriptRoot 'NexusDiskGeometry.cs'), (Join-Path $PSScriptRoot 'UpdateCapture.cs'))
+    $compile = @($reader, (Join-Path $PSScriptRoot 'NexusDiskGeometry.cs'), (Join-Path $PSScriptRoot 'UpdateCapture.cs'),
+        (Join-Path $PSScriptRoot 'Ext2Update.cs'))
     if ($Apply -or $RollbackJournal) {
         $writer = Join-Path $PSScriptRoot 'HddImageWriter.cs'
         if (!(Test-Path -LiteralPath $writer)) { $writer = Join-Path $PSScriptRoot '../HddImageWriter.cs' }
-        $compile += @($writer, (Join-Path $PSScriptRoot 'ExfatFormat.cs'), (Join-Path $PSScriptRoot 'BlankHddWriter.cs'), (Join-Path $PSScriptRoot 'Ext2Update.cs'), (Join-Path $PSScriptRoot 'NexusUpdateWriter.cs'))
+        $compile += @($writer, (Join-Path $PSScriptRoot 'ExfatFormat.cs'), (Join-Path $PSScriptRoot 'BlankHddWriter.cs'), (Join-Path $PSScriptRoot 'NexusUpdateWriter.cs'))
     }
     Add-Type -Path $compile
+    . (Join-Path $PSScriptRoot 'Nexus-PackageRequirements.ps1')
+    $requirements = Get-NexusPackageRequirements $package
     if($gui){[NexusInstall.Progress]::Configure($gui.folder,$gui.id,'update');$progressReady=$true}
     $status = [ordered]@{ completed=$false; phase='inspection'; target=$identity; package_image=$image.FullName
         package_sha256=$package.system.sha256; manifest_sha256=$ManifestSha256; disk_data_changed=$false
@@ -119,14 +122,17 @@ try {
         if ([IO.DriveInfo]::new([IO.Path]::GetPathRoot($folder)).AvailableFreeSpace -lt 512MB) { throw 'At least 512 MiB host space is required for changed-block recovery data.' }
         $status.phase = if ($RollbackJournal) { 'rollback' } else { 'applying' }
         $status | ConvertTo-Json -Depth 5 | Set-Content -LiteralPath (Join-Path $folder 'inspection.json') -Encoding utf8
-        $result = [NexusInstall.Writer]::UpdateInstalled([int]$disk.Number, $identity.Serial, $identity.Size, $image.FullName, [string]$package.system.sha256, $folder, $RollbackJournal)
+        $result = [NexusInstall.Writer]::UpdateInstalled([int]$disk.Number, $identity.Serial, $identity.Size, $image.FullName, [string]$package.system.sha256, $folder, $RollbackJournal, $requirements)
         $status.disk_data_changed = $true
         if ($result) {
             $status.changed_bytes = $result.ChangedBytes
             $status.updated_files = $result.UpdatedFiles
             $status.removed_preview_files = $result.RemovedFiles
             $status.kernel_updated = $result.KernelUpdated
+            $status.root_launcher_updated = $result.RootLauncherUpdated
+            if ($requirements) { $status.required_components = $result.RequiredComponents }
             $status.runtime_offset = $result.RuntimeOffset
+            $status.psxcore_offset = $result.PsxCoreOffset
             $status.journal = Join-Path $folder 'changed-blocks.nxj'
         }
     }

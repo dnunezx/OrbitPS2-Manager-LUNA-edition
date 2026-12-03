@@ -38,7 +38,7 @@ This project is derived from [OrbitPS2 Manager](https://github.com/Luden02/Orbit
 ### 📥 Importing
 
 - **PS2 DVD** — import `ISO` / `ZSO` images
-- **PS2 CD** — convert `CUE`/`BIN` (including multi-track) to a single `ISO`
+- **PS2 CD** — copy existing `ISO` images or convert `CUE`/`BIN` (including multi-track) to ISO
 - **PS1** — convert `CUE`/`BIN`/`ZIP` to `VCD`, with a choice of launcher style:
   - **POPStarter** (default) — auto-generates a POPStarter launcher under `APPS/`
   - **RiptOPL / POPSLoader** — drops the VCD straight into `POPS/`/`VCD/` with no separate launcher
@@ -149,7 +149,7 @@ Go to the **Import** page and follow the three steps:
    | Type | Accepts | What happens |
    |------|---------|--------------|
    | **PS2 DVD** | `.iso` / `.zso` | Copied into `DVD/` |
-   | **PS2 CD** | `.bin` / `.cue` | Converted to a single `.iso` in `CD/` |
+   | **PS2 CD** | ISO or CUE with matching BIN files | Copied or converted to one ISO in `CD/` |
    | **PS1 / POPS** | `.cue` / `.zip` | Converted to `.vcd`, plus a launcher (see below) |
    | **App / Homebrew** | `.elf` | Copied into its own `APPS/` folder with a `title.cfg` launcher |
 
