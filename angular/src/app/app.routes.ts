@@ -41,6 +41,13 @@ export const routes: Routes = [
     canActivate: [loadingGuard],
   },
   {
+    path: 'import-media',
+    canMatch: [() => Boolean(window.orbitVideos)],
+    canActivate: [loadingGuard],
+    loadComponent: () =>
+      import('./pages/media-import/media-import.component').then(module => module.MediaImportComponent),
+  },
+  {
     path: 'memory-cards',
     component: VmcComponent,
     canActivate: [loadingGuard],

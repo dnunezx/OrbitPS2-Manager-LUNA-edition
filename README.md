@@ -98,6 +98,23 @@ On Arch Linux you can also use the [AUR binary](https://aur.archlinux.org/packag
 
 ### 🪟 Windows
 
+**Import Media** opens the Nexus Movie Channel importer. Mount the game's
+exFAT volume in Orbit, choose **Import Media**, select a conversion preset,
+and choose your files. On the console, open **Movie Channel → Refresh Movies
+→ HDD Movies**. Compatible MP4s can be copied as-is. High Quality targets
+640×360 widescreen or 640×480 for 4:3. Test playback on your console before
+converting a collection at High Quality.
+
+Windows CI builds include the Movie Channel helper. Install FFmpeg and
+FFprobe (for example, `winget install --id Gyan.FFmpeg -e`), make sure
+both are on PATH, and reopen Orbit. A local Windows packager can optionally
+set `ORBIT_FFMPEG_DIR` to the extracted Gyan FFmpeg 8.1.2 full build before
+running `npm run package:win`. This bundles that pinned version.
+
+Nexus Manager on this branch accepts legacy v1/v2 packages and signed v3
+packages. The supported v3 operations can install new dashboard program files
+and migrate recognized launcher versions using signed package metadata.
+
 1. Download the **`.exe`** installer (or the portable **`.zip`** if you'd rather not install).
 2. Run it — the installer walks you through setup; the `.zip` just needs extracting, then run `OrbitPS2 Manager - LUNA Edition.exe`.
 3. If **SmartScreen** appears, click **"More info" → "Run anyway"** (the app is unsigned but 100% safe).

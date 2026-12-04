@@ -112,7 +112,7 @@ try {
     if ($manifestHash -cne $ManifestSha256) { throw 'The manifest changed after Orbit verified it.' }
     $package = [Text.Encoding]::UTF8.GetString($raw) | ConvertFrom-Json
     $metaPin = 'ab9139d54a12f7fee41cdf7b87f7e2a9222d7de36cc4396f9c07f3622882bded'
-    if ($package.format -cne 'nexus-hdd-package' -or $package.version -notin (1,2) -or
+    if ($package.format -cne 'nexus-hdd-package' -or $package.version -notin (1,2,3) -or
         $package.release -cnotmatch '^[A-Za-z0-9][A-Za-z0-9._ -]{0,79}$' -or
         $package.system.name -cne [IO.Path]::GetFileName($system) -or $package.system.bytes -ne 7516192768 -or
         $package.system.sha256 -cnotmatch '^[0-9a-f]{64}$' -or
@@ -130,7 +130,7 @@ try {
     Add-Type -Path @($baseWriter, (Join-Path $PSScriptRoot 'NexusDiskGeometry.cs'), (Join-Path $PSScriptRoot 'ExfatFormat.cs'),
         (Join-Path $PSScriptRoot 'BlankHddWriter.cs'), (Join-Path $PSScriptRoot 'Ext2Update.cs'))
     . (Join-Path $PSScriptRoot 'Nexus-PackageRequirements.ps1')
-    $requirements = Get-NexusPackageRequirements $package
+    $requirements = Get-NexusPackageRequirements $package $packagePath $ManifestSha256 fresh
     $verifyRequired = if ($requirements) { $requirements.Verifier } else { $null }
     if($gui){[NexusInstall.Progress]::Configure($gui.folder,$gui.id,'fresh')}
     Write-Host ('Verifying ' + $system)

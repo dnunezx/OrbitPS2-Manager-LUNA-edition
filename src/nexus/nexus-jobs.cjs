@@ -36,6 +36,7 @@ class NexusJobs {
     const disk = this.targets.get(token);
     if (!disk) throw new Error('Refresh drives and select your HDD again.');
     if (!['update', 'fresh'].includes(mode)) throw new Error('Choose update or fresh install.');
+    if (pkg.compatibility?.[mode]) throw new Error(pkg.compatibility[mode]);
     if (!(mode === 'fresh' ? disk.FreshEligible : disk.UpdateEligible)) throw new Error('This drive cannot use the selected operation.');
     if (mode === 'fresh' && (typeof confirmation !== 'string' || confirmation.trim().toUpperCase() !== `FORMAT ${disk.Serial}`.toUpperCase())) {
       throw new Error(`Type FORMAT ${disk.Serial} to erase this drive.`);

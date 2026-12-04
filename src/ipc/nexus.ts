@@ -9,10 +9,11 @@ import { readPackage, verifyPackage } from "../nexus/nexus-package.cjs";
 export function registerNexusIpc() {
   const renderer = pathToFileURL(path.resolve(__dirname, "../../angular/browser/index.html"));
   const serve = !app.isPackaged && process.argv.includes("--serve");
+  const resources = app.isPackaged
+    ? path.join(process.resourcesPath, "nexus-installer")
+    : path.resolve(__dirname, "../../../resources/nexus-installer");
   const jobs = new NexusJobs({
-    resources: app.isPackaged
-      ? path.join(process.resourcesPath, "nexus-installer")
-      : path.resolve(__dirname, "../../../resources/nexus-installer"),
+    resources,
     profile: app.getPath("userData"),
     powershell: path.join(process.env.SystemRoot ?? "C:\\Windows", "System32/WindowsPowerShell/v1.0/powershell.exe"),
     execFile,
@@ -36,7 +37,7 @@ export function registerNexusIpc() {
   async function currentPackage(sender: Electron.WebContents) {
     const selection = selections.get(sender);
     if (!selection) throw new Error("Choose and verify a Nexus image first.");
-    const pkg = await readPackage(selection.image);
+    const pkg = await readPackage(selection.image, resources);
     if (pkg.manifestSha256 !== selection.manifestSha256) throw new Error("The manifest changed. Choose the image again.");
     return pkg;
   }
@@ -61,7 +62,7 @@ export function registerNexusIpc() {
         filters: [{ name: "Nexus system image", extensions: ["img"] }],
       });
       if (choice.canceled) return null;
-      const pkg = await verifyPackage(choice.filePaths[0]);
+      const pkg = await verifyPackage(choice.filePaths[0], resources);
       selections.set(event.sender, { image: pkg.system.file, manifestSha256: pkg.manifestSha256 });
       return { image: pkg.system.file, release: pkg.release, diskBytes: pkg.fresh.diskBytes, layout: layout(pkg) };
     });

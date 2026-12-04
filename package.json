@@ -14,12 +14,13 @@
     "test:ps1": "npm run build && node tests/ps1-preparation.test.cjs && node tests/ps1-renderer.test.cjs",
     "build:watch": "tsc -w",
     "build:info": "node scripts/generate-build-info.js",
+    "build:movie-tools": "powershell.exe -NoProfile -ExecutionPolicy Bypass -File scripts/stage-movie-tools.ps1",
     "fetch:redumper": "node scripts/fetch-redumper.js",
     "app:serve": "npm run build:info && npm run fetch:redumper && concurrently \"npm run angular:serve\" \"npm run build:watch\" \"wait-on http://localhost:4200 && npm run electron:serve\"",
     "angular:serve": "cd angular && npx ng serve",
     "electron:serve": "electron ./dist/src/main.js --serve",
     "start": "npm run build:info && npm run fetch:redumper && npm run build && electron ./dist/src/main.js",
-    "package:win": "npm run remove && npm run build:info && node scripts/fetch-redumper.js --platform=win --arch=x64 && cd angular && npm run build --omit=dev && cd .. && npm run build && electron-builder --win",
+    "package:win": "npm run remove && npm run build:info && npm run build:movie-tools && node scripts/fetch-redumper.js --platform=win --arch=x64 && cd angular && npm run build --omit=dev && cd .. && npm run build && electron-builder --win",
     "package:mac": "npm run remove && npm run build:info && node scripts/fetch-redumper.js --platform=mac --arch=x64 && node scripts/fetch-redumper.js --platform=mac --arch=arm64 && cd angular && npm run build --omit=dev && cd .. && npm run build && electron-builder --mac",
     "package:linux": "npm run remove && npm run build:info && node scripts/fetch-redumper.js --platform=linux --arch=x64 && cd angular && npm run build --omit=dev && cd .. && npm run build && node scripts/patch-fpm-rpm.js && PATH=\"$(brew --prefix binutils 2>/dev/null)/bin:$PATH\" electron-builder --linux",
     "package:all": "npm run remove && npm run build:info && node scripts/fetch-redumper.js --platform=win --arch=x64 && node scripts/fetch-redumper.js --platform=mac --arch=x64 && node scripts/fetch-redumper.js --platform=mac --arch=arm64 && node scripts/fetch-redumper.js --platform=linux --arch=x64 && cd angular && npm run build --omit=dev && cd .. && npm run build && node scripts/patch-fpm-rpm.js && PATH=\"$(brew --prefix binutils 2>/dev/null)/bin:$PATH\" electron-builder --win --mac --linux && node scripts/collect-distributables.js",
@@ -72,6 +73,10 @@
         {
           "from": "resources/nexus-installer",
           "to": "nexus-installer"
+        },
+        {
+          "from": "resources/movie-tools",
+          "to": "movie-tools"
         }
       ],
       "target": [

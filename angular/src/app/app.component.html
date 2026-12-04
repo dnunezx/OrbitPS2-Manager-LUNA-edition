@@ -85,6 +85,18 @@
           <i-lucide name="disc-3" size="19"></i-lucide>
           <span>Import Games</span>
         </a>
+        @if (mediaImportAvailable) {
+        <a
+          routerLink="/import-media"
+          routerLinkActive="active"
+          ariaCurrentWhenActive="page"
+          class="nav-item"
+          [class.disabled]="this._libraryService.loading$ | async"
+        >
+          <i-lucide name="film" size="19"></i-lucide>
+          <span>Import Media</span>
+        </a>
+        }
         <a
           routerLink="/memory-cards"
           routerLinkActive="active"

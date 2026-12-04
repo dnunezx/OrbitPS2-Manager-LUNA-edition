@@ -1,4 +1,5 @@
 # Logs
+/resources/movie-tools/
 
 *.log
 npm-debug.log*

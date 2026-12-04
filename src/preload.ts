@@ -458,6 +458,16 @@ contextBridge.exposeInMainWorld("libraryAPI", buildLibraryAPI());
 contextBridge.exposeInMainWorld("windowAPI", buildWindowAPI());
 
 if (process.platform === "win32") {
+  contextBridge.exposeInMainWorld("orbitVideos", {
+    pick: (root: string, quality: "standard" | "high") => ipcRenderer.invoke("orbit-video:pick", root, quality),
+    start: (token: string, root: string) => ipcRenderer.invoke("orbit-video:start", token, root),
+    cancel: () => ipcRenderer.invoke("orbit-video:cancel"),
+    onProgress: (callback: (progress: unknown) => void) => {
+      const receive = (_event: Electron.IpcRendererEvent, progress: unknown) => callback(progress);
+      ipcRenderer.on("orbit-video:progress", receive);
+      return () => ipcRenderer.removeListener("orbit-video:progress", receive);
+    },
+  });
   contextBridge.exposeInMainWorld("nexusManagerAPI", {
     chooseImage: () => ipcRenderer.invoke("nexus-manager:choose-image"),
     listDrives: () => ipcRenderer.invoke("nexus-manager:list-drives"),

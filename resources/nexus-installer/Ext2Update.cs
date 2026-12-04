@@ -12,28 +12,109 @@ namespace NexusUpdate {
     // Version 2 packages can verify managed files and update the launcher in the Linux root.
     public sealed class RequiredComponent {
         public readonly string Path, Sha256;
+        internal readonly string Action;
+        internal readonly int Permissions;
         internal readonly string[] Previous;
         public RequiredComponent(string path, string sha256, string[] previous) {
             Path = path; Sha256 = sha256; Previous = previous == null ? new string[0] : (string[])previous.Clone();
         }
+        public RequiredComponent(string path, string sha256, string[] previous, string action, int permissions)
+            : this(path, sha256, previous) { Action = action; Permissions = permissions; }
     }
     public sealed class PackageRequirements {
         internal const long LinuxRoot = 4299161600L, Dashboard = 4836032512L, ExtentBytes = 532676608L;
         internal const string Launcher = "/etc/rc.d/rc.bn", Poweroff = "/etc/rc.d/nexus-poweroff";
         static readonly string[] RequiredFiles = { Launcher, Poweroff, "/bn/bn", "/bn/nexus/music-refresh",
             "/bn/modules/player.so", "/bn/nexus/library/ps1/worker" };
+        static readonly string[] MovieFiles = { "/bn/modules/movie.so", "/bn/modules/nexus-movie-stock.so",
+            "/bn/nexus/movies/register", "/bn/nexus/movies/Motion.psm" };
+        internal const long DesktopVolume = 5372903424L;
+        internal const string Session = "/home/bn/.xsession", DesktopConfig = "/bn/xwindow/nexus-desktop.qvwmrc",
+            DesktopStart = "/bn/xwindow/tools/nexus-startx";
+        static readonly string[] DesktopFiles = { Session, DesktopConfig, DesktopStart, "/bn/nexus/emelfm" };
+        internal bool HasDesktop { get { return files.ContainsKey(Session); } }
+        readonly string[] paths;
+        internal bool MovieCollection { get { return paths.Length > RequiredFiles.Length; } }
         readonly Dictionary<string, RequiredComponent> files;
+        internal readonly bool Declarative;
+        internal const string ProfileMarker = "/bn/nexus/programs/hardware-profile";
+        readonly string[] legacyDashboards;
+        readonly string hardwareProfile;
+        internal RequiredComponent Rule(string path) { RequiredComponent item; return files.TryGetValue(path, out item) ? item : null; }
+        internal bool NeedsDirectory(string path) {
+            string prefix = path + "/";
+            return paths.Any(p => p.StartsWith(prefix, StringComparison.Ordinal) && files[p].Action != "verify");
+        }
+
+        // New program files belong under these code directories. Other legacy payloads
+        // use specific file identities because their siblings can contain user data.
+        static bool ProgramPath(string p) {
+            return p.StartsWith("/bn/script/", StringComparison.Ordinal) || p.StartsWith("/bn/modules/", StringComparison.Ordinal) ||
+                p.StartsWith("/bn/nexus/programs/", StringComparison.Ordinal) || RequiredFiles.Contains(p) ||
+                MovieFiles.Contains(p) || DesktopFiles.Contains(p) || p == "/bn/nexus/emelfm.copyright" ||
+                p == "/bn/nexus/library/worker" || p == "/bn/data/tex/psbblogo.tm2";
+        }
+        internal static bool StatePath(string p) {
+            return p.StartsWith("/bn/nexus/appearance/state/", StringComparison.Ordinal) ||
+                p.StartsWith("/bn/nexus/game-settings/", StringComparison.Ordinal);
+        }
+        public PackageRequirements(string profile, RequiredComponent[] components, int version, string[] legacy) {
+            if (version != 3 || (profile != "third-party-hdd" && profile != "sony-hdd") ||
+                components == null || components.Length == 0 || components.Length > 512)
+                throw new IOException("Unsupported Nexus profile or component list.");
+            Declarative = true;
+            hardwareProfile = profile;
+            legacyDashboards = legacy ?? new string[0];
+            if (legacyDashboards.Any(h => !Digest(h))) throw new IOException("Invalid legacy dashboard fingerprint.");
+            files = new Dictionary<string, RequiredComponent>(StringComparer.Ordinal);
+            foreach (var c in components) {
+                if (c == null || c.Path == null || c.Path.Length > 256 ||
+                    !System.Text.RegularExpressions.Regex.IsMatch(c.Path, @"\A(?:/[A-Za-z0-9_.-]+)+\z") ||
+                    c.Path.Split('/').Any(s => s == "." || s == "..") || !Digest(c.Sha256) ||
+                    c.Permissions < 0 || c.Permissions > 511 || files.ContainsKey(c.Path))
+                    throw new IOException("Invalid or duplicate Nexus component.");
+                bool protectedFile = c.Path == Launcher || c.Path == Session;
+                bool allowed = c.Action == "verify" ? ProgramPath(c.Path) :
+                    c.Action == "guarded" ? protectedFile :
+                    c.Action == "default" ? StatePath(c.Path) :
+                    c.Action == "install" && ProgramPath(c.Path) && !protectedFile && c.Path != Poweroff;
+                if (!allowed || (c.Action != "guarded" && c.Previous.Length != 0) ||
+                    c.Previous.Any(h => !Digest(h) || h == c.Sha256) || c.Previous.Distinct().Count() != c.Previous.Length)
+                    throw new IOException("Unsupported Nexus action or predecessor for " + c.Path);
+                files.Add(c.Path, c);
+            }
+            paths = files.Keys.OrderBy(p => p, StringComparer.Ordinal).ToArray();
+            string marker;
+            using (var sha = SHA256.Create()) marker = BitConverter.ToString(sha.ComputeHash(Encoding.ASCII.GetBytes(profile + "\n"))).Replace("-", "").ToLowerInvariant();
+            if (!files.ContainsKey(ProfileMarker) || files[ProfileMarker].Sha256 != marker || files[ProfileMarker].Action != "install")
+                throw new IOException("Signed release needs its hardware profile marker.");
+        }
+        internal void CheckInstalledProfile(Ext2 volume) {
+            var marker = volume.Find(ProfileMarker);
+            if (marker != null) {
+                if (marker.Kind == 0x8000 && volume.ContentSha256(marker) == Expected(ProfileMarker)) return;
+                throw new IOException("Installed Nexus hardware profile differs from " + hardwareProfile + ".");
+            }
+            var bn = volume.Find("/bn/bn");
+            string hash = bn == null || bn.Kind != 0x8000 ? "missing" : volume.ContentSha256(bn);
+            if (!legacyDashboards.Contains(hash)) throw new IOException("Package has no " + hardwareProfile + " upgrade path for legacy dashboard /bn/bn SHA-256 " + hash + ". No writes started.");
+        }
 
         static bool Digest(string value) {
             return value != null && value.Length == 64 && value.All(c => (c >= '0' && c <= '9') || (c >= 'a' && c <= 'f'));
         }
         public PackageRequirements(string profile, RequiredComponent[] components) {
+            paths = components != null && profile == "sony-hdd" && components.Length == RequiredFiles.Length + MovieFiles.Length
+                ? RequiredFiles.Concat(MovieFiles).ToArray() : RequiredFiles;
+            if (components != null && profile == "third-party-hdd" &&
+                    components.Length == RequiredFiles.Length + MovieFiles.Length + DesktopFiles.Length)
+                paths = RequiredFiles.Concat(MovieFiles).Concat(DesktopFiles).ToArray();
             if ((profile != "sony-hdd" && profile != "third-party-hdd") ||
-                    components == null || components.Length != RequiredFiles.Length)
+                    components == null || components.Length != paths.Length)
                 throw new IOException("Unsupported or incomplete Nexus required-fix manifest.");
             files = new Dictionary<string, RequiredComponent>(StringComparer.Ordinal);
             foreach (var component in components) {
-                if (component == null || !RequiredFiles.Contains(component.Path) || !Digest(component.Sha256) || files.ContainsKey(component.Path))
+                if (component == null || !paths.Contains(component.Path) || !Digest(component.Sha256) || files.ContainsKey(component.Path))
                     throw new IOException("Unsupported or duplicate required component.");
                 var previous = component.Previous;
                 if (component.Path == Launcher ? previous.Length == 0 || previous.Length > 8 || previous.Any(h => !Digest(h)) ||
@@ -43,23 +124,32 @@ namespace NexusUpdate {
             }
         }
 
-        public string[] Paths { get { return (string[])RequiredFiles.Clone(); } }
+        public string[] Paths { get { return (string[])paths.Clone(); } }
         internal string Expected(string path) { return files[path].Sha256; }
         internal bool CanReplaceLauncher(string digest) { return files[Launcher].Previous.Contains(digest); }
         public Action<Stream> Verifier { get { return Verify; } }
 
         public void Verify(Stream disk) { Verify(new Overlay(disk)); }
 
-        internal void Verify(Overlay disk) {
+        internal void Verify(Overlay disk) { Verify(disk, false); }
+        internal void Verify(Overlay disk, bool installed) {
             var root = new Ext2(disk, LinuxRoot, ExtentBytes);
             var dashboard = new Ext2(disk, Dashboard, ExtentBytes);
-            foreach (string path in RequiredFiles)
-                VerifyFile(path.StartsWith("/etc/", StringComparison.Ordinal) ? root : dashboard, path);
+            var desktop = HasDesktop ? new Ext2(disk, DesktopVolume, ExtentBytes) : null;
+            foreach (string path in paths) {
+                var volume = path == Session ? desktop : path.StartsWith("/etc/", StringComparison.Ordinal) ? root : dashboard;
+                if (Declarative && installed && files[path].Action == "default") {
+                    var entry = volume.Find(path);
+                    if (entry == null || entry.Kind != 0x8000) throw new IOException("Missing regular default file: " + path);
+                } else VerifyFile(volume, path);
+            }
         }
 
         internal void VerifyFile(Ext2 volume, string path) {
             var entry = volume.Find(path);
-            if (entry == null || entry.Kind != 0x8000 || (entry.Mode & 0x40) == 0 || volume.ContentSha256(entry) != Expected(path))
+            int access = MovieFiles.Contains(path) && path != "/bn/nexus/movies/register" ? 0x100 : 0x40;
+            if (path == DesktopConfig || path == Session) access = 0x100;
+            if (entry == null || entry.Kind != 0x8000 || (Declarative ? (entry.Mode & 4095) != files[path].Permissions : (entry.Mode & access) == 0) || volume.ContentSha256(entry) != Expected(path))
                 throw new IOException("Required Nexus component is missing, has the wrong mode, or differs: " + path + ".");
         }
     }

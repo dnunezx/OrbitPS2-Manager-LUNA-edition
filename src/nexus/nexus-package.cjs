@@ -2,6 +2,7 @@
 const fs = require('node:fs/promises');
 const path = require('node:path');
 const { createHash } = require('node:crypto');
+const execFile = require('node:util').promisify(require('node:child_process').execFile);
 
 const manifestName = 'nexus-package.json';
 const testedDiskBytes = 160041885696;
@@ -19,8 +20,13 @@ function validDigest(value) {
 }
 
 function validRequirements(required) {
+  const movieFiles = ['/bn/modules/movie.so', '/bn/modules/nexus-movie-stock.so', '/bn/nexus/movies/register',
+    '/bn/nexus/movies/Motion.psm'];
+  const extended = required?.profile === 'third-party-hdd' ? movieFiles.concat(
+    '/home/bn/.xsession', '/bn/xwindow/nexus-desktop.qvwmrc', '/bn/xwindow/tools/nexus-startx', '/bn/nexus/emelfm') : movieFiles;
   return ['sony-hdd', 'third-party-hdd'].includes(required?.profile) && Array.isArray(required.components) &&
-    required.components.length === 6 && required.components.every(component =>
+    (required.components.length === 6 || (required.components.length === 6 + extended.length &&
+     extended.every(name => required.components.some(item => item?.path === name)))) && required.components.every(component =>
       typeof component?.path === 'string' && validDigest(component.sha256) &&
       (component.previousSha256 === undefined ||
        (Array.isArray(component.previousSha256) && component.previousSha256.every(validDigest))));
@@ -46,7 +52,7 @@ async function verifyHash(file, expected) {
   }
 }
 
-async function readPackage(selectedImage) {
+async function readPackage(selectedImage,resources=path.join(process.resourcesPath || path.resolve(__dirname,'../../..','resources'),'nexus-installer')) {
   if (typeof selectedImage !== 'string' || !path.isAbsolute(selectedImage) || selectedImage.startsWith('\\\\')) {
     throw new Error('Select a Nexus image on a local drive.');
   }
@@ -62,8 +68,10 @@ async function readPackage(selectedImage) {
   }
   const raw = await fs.readFile(manifest);
   const doc = JSON.parse(raw.toString('utf8'));
-  if (doc?.format !== 'nexus-hdd-package' || ![1, 2].includes(doc.version) ||
-      (doc.version === 2 ? !validRequirements(doc.required) : doc.required !== undefined) ||
+  if (doc?.format === 'nexus-hdd-package' && Number.isInteger(doc.version) && doc.version > 3)
+    throw new Error('A newer Nexus Manager is required for this package format.');
+  if (doc?.format !== 'nexus-hdd-package' || ![1, 2, 3].includes(doc.version) ||
+      (doc.version === 2 && !validRequirements(doc.required)) || (doc.version === 1 && doc.required !== undefined) ||
       typeof doc.release !== 'string' || !/^[A-Za-z0-9][A-Za-z0-9._ -]{0,79}$/.test(doc.release) ||
       !validName(doc.system?.name, '.img') || !validDigest(doc.system.sha256) ||
       !validDigest(doc.system.bodySha256) || doc.system.bytes !== systemBytes ||
@@ -76,11 +84,21 @@ async function readPackage(selectedImage) {
   }
   const system = { ...doc.system, file: await localFile(folder, doc.system.name, systemBytes) };
   const fresh = { ...doc.fresh, file: await localFile(folder, doc.fresh.name, metadataBytes) };
-  return { release: doc.release, system, fresh, manifest, manifestSha256: createHash('sha256').update(raw).digest('hex') };
+  const manifestSha256 = createHash('sha256').update(raw).digest('hex');
+  let compatibility;
+  if (doc.version === 3) {
+    const powershell = path.join(process.env.SystemRoot, 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe');
+    const { stdout } = await execFile(powershell, ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File',
+      path.join(resources, 'Test-NexusRelease.ps1'), '-ManifestPath', manifest, '-ExpectedSha256', manifestSha256],
+      { windowsHide: true });
+    compatibility = JSON.parse(stdout.trim());
+    if (compatibility.fresh && compatibility.update) throw new Error([...(new Set(Object.values(compatibility)))].join(' '));
+  }
+  return { release: doc.release, system, fresh, manifest, manifestSha256, compatibility };
 }
 
-async function verifyPackage(selectedImage) {
-  const pkg = await readPackage(selectedImage);
+async function verifyPackage(selectedImage,resources) {
+  const pkg = await readPackage(selectedImage,resources);
   await Promise.all([verifyHash(pkg.system.file, pkg.system.sha256), verifyHash(pkg.fresh.file, pkg.fresh.sha256)]);
   return pkg;
 }

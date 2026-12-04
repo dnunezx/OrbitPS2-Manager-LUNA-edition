@@ -11,7 +11,7 @@ namespace NexusUpdate {
         public List<Change> Changes;
         public string[] UpdatedFiles;
         public string[] RemovedFiles;
-        public long RuntimeOffset;
+        public long? RuntimeOffset;
         public long? PsxCoreOffset;
         internal HashSet<long> ExistingHeaders;
         public bool KernelUpdated;
@@ -28,6 +28,8 @@ namespace NexusUpdate {
         public const long SystemBytes = 7516192768L;
         const long LinuxRoot = 4299161600L, LinuxRootBytes = 532676608L;
         const string SonyCurrentV01 = "868d812f831ab27f4e40ab503e9a3dadfe227a2aeac20f2372c91f7c4fd56673";
+        const string SonyExfatMovieV01 = "27682a964ae139e8433c9f09dd24f26c0c3cfa89eda262f10ea33bae3a2f9dda";
+        const string SonyMovieRefreshV01 = "5ac3cf8262735aa6128e2e14d2639f334a47dabc6e6dd2c202117aa54f5a64d4";
         const string LauncherPath = "/etc/rc.d/rc.bn";
         const string SonyCurrentLauncher = "04dff7c70edcf504aa6d41be60673f74acc7681594ab3598c42518a9248a9add";
         const string SonyOldLauncher = "c4d9a4ed7315c04fcceb3bb0fa8408538e85cf78413eb38c96827fb6153dd729";
@@ -80,7 +82,11 @@ namespace NexusUpdate {
                  path != "/bn/nexus/vmc/nexus-vmc-worker" && path != "/bn/nexus/vmc/nexus-vmc-cache-worker" &&
                  path != "/bn/nexus/vmc/nexus-vmc-create" && path != "/bn/nexus/vmc/damaged-icon.cache" && path != "/bn/nexus/vmc/blank64.blocks");
         }
-        static bool Managed(string path) {
+        static bool Managed(string path, PackageRequirements requirements) {
+            if (path == PackageRequirements.DesktopConfig || path == PackageRequirements.DesktopStart)
+                return requirements != null && requirements.HasDesktop;
+            if (path == "/bn/modules/movie.so" || path == "/bn/modules/nexus-movie-stock.so")
+                return requirements != null && requirements.MovieCollection;
             return path == "/bn/bn" || path == "/bn/modules/player.so" || path == "/bn/data/tex/psbblogo.tm2" ||
                 path.StartsWith("/bn/script/", StringComparison.Ordinal) || path.StartsWith("/bn/nexus/", StringComparison.Ordinal);
         }
@@ -234,6 +240,8 @@ namespace NexusUpdate {
             return expectedKernel;
         }
         static long? StageSonyLauncher(Overlay input, Overlay output, string imageSha256, PackageRequirements requirements) {
+            if (requirements != null && requirements.Declarative &&
+                    (requirements.Rule(LauncherPath) == null || requirements.Rule(LauncherPath).Action != "guarded")) return null;
             if (requirements == null && imageSha256 != SonyCurrentV01) return null;
             string expected = requirements == null ? SonyCurrentLauncher : requirements.Expected(LauncherPath);
             var release = new Ext2(input, LinuxRoot, LinuxRootBytes);
@@ -246,7 +254,7 @@ namespace NexusUpdate {
             string hash = installed.ContentSha256(to);
             bool known = requirements == null ? hash == SonyOldLauncher || hash == SonyShutdownLauncher : requirements.CanReplaceLauncher(hash);
             if (hash != expected && !known)
-                throw new IOException("The installed Linux launcher has unrecognized changes. Update only left the drive unchanged.");
+                throw new IOException("Package has no upgrade path for " + LauncherPath + " with installed SHA-256 " + hash + ". No writes started.");
             if (requirements == null) {
                 var poweroff = installed.Find(SonyPoweroff);
                 if (poweroff == null || poweroff.Kind != 0x8000 || (poweroff.Mode & 0x49) != 0x49 ||
@@ -264,6 +272,28 @@ namespace NexusUpdate {
             return Build(source, target, imageSha256, null);
         }
 
+        static bool StageDesktopSession(Overlay input, Overlay output, PackageRequirements requirements) {
+            if (requirements == null || !requirements.HasDesktop) return false;
+            const string path = PackageRequirements.Session;
+            if (requirements.Declarative && requirements.Rule(path).Action != "guarded") return false;
+            var installed = new Ext2(output, PackageRequirements.DesktopVolume, PackageRequirements.ExtentBytes);
+            var release = new Ext2(input, PackageRequirements.DesktopVolume, PackageRequirements.ExtentBytes);
+            var from = release.Find(path);
+            var to = installed.Find(path);
+            if (to == null || to.Mode != from.Mode) throw new IOException("Unrecognized Desktop session layout.");
+            string before = installed.ContentSha256(to);
+            if (before == requirements.Expected(path)) return false;
+            if (requirements.Declarative ? !requirements.Rule(path).Previous.Contains(before) :
+                    before != "7dd7f8cc69226e07bd1c7076887d5f7b542a258b79b8541f5a712d2062732955")
+                throw new IOException("Package has no upgrade path for " + path + " with installed SHA-256 " + before + ". No writes started.");
+            installed.ReplaceSingleBlock(to, release.Content(from));
+            return true;
+        }
+
+        static bool InDesktopVolume(long at) {
+            return at >= PackageRequirements.DesktopVolume && at + 4096 <= PackageRequirements.DesktopVolume + PackageRequirements.ExtentBytes;
+        }
+
         public static Plan Build(Stream source, Stream target, string imageSha256, PackageRequirements requirements) {
             if (source.Length != SystemBytes || target.Length < SystemBytes) throw new IOException("Update image bounds differ.");
             source.Position = 0;
@@ -276,9 +306,11 @@ namespace NexusUpdate {
             // selected release is otherwise structurally compatible.
             foreach (long[] range in new long[][] { new long[] { 8192 * 512L, 761 * 512 }, new long[] { 284884992, 806908 } })
                 if (HashRegion(input, range[0], (int)range[1]) != HashRegion(output, range[0], (int)range[1])) throw new IOException("Installed bootloader differs from this update profile.");
-            string kernelSha = StageKernel(source, target, input, output);
+            bool declared = requirements != null && requirements.Declarative;
+            string kernelSha = declared ? null : StageKernel(source, target, input, output);
             bool kernelUpdated = kernelSha != null;
             var src = new Ext2(input, Dashboard, DashboardBytes); var dst = new Ext2(output, Dashboard, DashboardBytes);
+            if (declared) requirements.CheckInstalledProfile(dst);
             var release = src.Tree("/bn"); var installed = dst.Tree("/");
             var fingerprints = installed.Values.Where(e => e.Kind != 0x4000).ToDictionary(e => e.Path, e => Signature(dst, e), StringComparer.Ordinal);
             var modified = new HashSet<string>(StringComparer.Ordinal);
@@ -286,14 +318,21 @@ namespace NexusUpdate {
             long prepared=0;
             foreach (Entry entry in release.Values.OrderBy(e => e.Path, StringComparer.Ordinal)) {
                 NexusInstall.Progress.Report("planning",++prepared,release.Count,"Preparing dashboard program updates…");
-                if (entry.Kind == 0x4000) { dst.Directory(entry.Path, entry); continue; }
-                if (!Managed(entry.Path)) continue;
+                if (entry.Kind == 0x4000) {
+                    if (!declared || requirements.NeedsDirectory(entry.Path)) dst.Directory(entry.Path, entry);
+                    continue;
+                }
+                if (declared) {
+                    var rule = requirements.Rule(entry.Path);
+                    if (rule == null || rule.Action == "verify" || (rule.Action == "default" && dst.Find(entry.Path) != null)) continue;
+                } else if (!Managed(entry.Path, requirements)) continue;
                 if (entry.Kind != 0x8000 && entry.Kind != 0xa000) throw new IOException("Unsupported release file type.");
-                if (UserState(entry.Path) && dst.Find(entry.Path) != null) continue;
+                if (!declared && UserState(entry.Path) && dst.Find(entry.Path) != null) continue;
                 if (dst.Install(entry.Path, entry, src.Content(entry))) modified.Add(entry.Path);
             }
             var removed = new HashSet<string>(StringComparer.Ordinal);
             foreach (var obsolete in ObsoletePreviewFiles) {
+                if (declared) break;
                 Entry entry;
                 if (release.ContainsKey(obsolete.Key) || !installed.TryGetValue(obsolete.Key, out entry) || entry.Kind != 0x8000) continue;
                 if (dst.ContentSha256(entry) == obsolete.Value && dst.RemoveRegularFile(entry)) removed.Add(entry.Path);
@@ -323,23 +362,34 @@ namespace NexusUpdate {
             const string shared = "PP.NEXUS.RUNTIME", psx = "PP.NEXUS.PSX";
             if (!sourceHeaders.ContainsKey(Runtime) || Name(sourceHeaders[Runtime]) != shared)
                 throw new IOException("Release shared runtime is missing.");
-            long runtimeAt = StageRuntime(shared, input, output, sourceHeaders, headers);
-            long? psxAt = null;
-            if (sourceHeaders.Values.Any(h => Name(h) == psx))
-                psxAt = StageRuntime(psx, input, output, sourceHeaders, headers);
+            // The Sony MP4 preview uses the dashboard player and the Linux HDD reader.
+            // Neither native game runtime is part of its Update only operation.
+            bool preserveGameRuntimes = declared || (requirements != null && requirements.MovieCollection &&
+                (imageSha256 == SonyExfatMovieV01 || imageSha256 == SonyMovieRefreshV01));
+            long? runtimeAt = null, psxAt = null;
+            if (!preserveGameRuntimes) {
+                runtimeAt = StageRuntime(shared, input, output, sourceHeaders, headers);
+                if (sourceHeaders.Values.Any(h => Name(h) == psx))
+                    psxAt = StageRuntime(psx, input, output, sourceHeaders, headers);
+            }
             long? sonyLauncherData = StageSonyLauncher(input, output, imageSha256, requirements);
             if (sonyLauncherData.HasValue) modified.Add(LauncherPath);
-            if (requirements != null) requirements.Verify(output);
+            bool desktopSession = StageDesktopSession(input, output, requirements);
+            if (desktopSession) modified.Add(PackageRequirements.Session);
+            if (requirements != null) requirements.Verify(output, true);
             List<Change> changes = output.Changes();
             if (changes.Count > 32768) throw new IOException("Update exceeds the bounded 128 MiB change limit.");
-            if (sonyLauncherData.HasValue && changes.Count(c => InLinuxRoot(c.Offset)) != 2)
+            if (sonyLauncherData.HasValue && !SingleFileChanges(changes.Count(c => InLinuxRoot(c.Offset)), declared))
                 throw new IOException("The launcher update must change only its contents and inode size.");
+            if (desktopSession && !SingleFileChanges(changes.Count(c => InDesktopVolume(c.Offset)), declared))
+                throw new IOException("Desktop session update exceeded its data and inode blocks.");
             foreach (Change c in changes) {
                 long at = c.Offset;
                 if (!(at >= Dashboard && at + 4096 <= Dashboard + DashboardBytes) &&
                     !InRuntime(at, runtimeAt) && !InRuntime(at, psxAt) &&
                     !(sonyLauncherData.HasValue && InLinuxRoot(at)) &&
-                    !(kernelUpdated && InBootPfs(at)) && !existingHeaders.Contains(at))
+                    !(desktopSession && InDesktopVolume(at)) &&
+                    !(kernelUpdated && InBootPfs(at)) && !(existingHeaders.Contains(at) && !preserveGameRuntimes))
                     throw new IOException("Update escaped the managed write scope.");
             }
             return new Plan { Changes = changes, UpdatedFiles = modified.OrderBy(p => p, StringComparer.Ordinal).ToArray(),
@@ -415,6 +465,7 @@ namespace NexusUpdate {
         }
 
         static bool InBootPfs(long at) { return at >= BootPfsStart && at < BootPfsEnd; }
+        static bool SingleFileChanges(int count, bool declared) { return count == 2 || (declared && count == 1); }
         static bool InLinuxRoot(long at) { return at >= LinuxRoot && at + 4096 <= LinuxRoot + LinuxRootBytes; }
         static bool InRuntime(long at, long? start) {
             return start.HasValue && at >= start.Value && at + 4096 <= start.Value + RuntimeBytes;
@@ -473,7 +524,7 @@ namespace NexusUpdate {
                 long verified=0;
                 foreach (Change c in order) {Match(target, c, true);NexusInstall.Progress.Report("verifying",verified+=4096,plan.ChangedBytes,"Reading back the written update…");}
                 NexusArchiveCapture.Reader.SurveySystem(target);
-                if (plan.Requirements != null) plan.Requirements.Verify(target);
+                if (plan.Requirements != null) plan.Requirements.Verify(new Overlay(target), true);
                 else if (plan.RootLauncherUpdated) {
                     var root = new Ext2(new Overlay(target), LinuxRoot, LinuxRootBytes);
                     if (root.ContentSha256(root.Find(LauncherPath)) != SonyCurrentLauncher)
@@ -533,19 +584,27 @@ namespace NexusInstall {
             return UpdateInstalled(number, serial, diskBytes, imagePath, imageSha256, folder, rollbackJournal, null);
         }
         public static NexusUpdate.Plan UpdateInstalled(int number, string serial, long diskBytes, string imagePath, string imageSha256, string folder, string rollbackJournal, NexusUpdate.PackageRequirements requirements) {
+            return ProcessInstalled(number,serial,diskBytes,imagePath,imageSha256,folder,rollbackJournal,requirements,false);
+        }
+        public static NexusUpdate.Plan CheckInstalled(int number, string serial, long diskBytes, string imagePath, string imageSha256, NexusUpdate.PackageRequirements requirements) {
+            return ProcessInstalled(number,serial,diskBytes,imagePath,imageSha256,null,null,requirements,true);
+        }
+        static NexusUpdate.Plan ProcessInstalled(int number, string serial, long diskBytes, string imagePath, string imageSha256, string folder, string rollbackJournal, NexusUpdate.PackageRequirements requirements, bool inspect) {
             if (number < 0 || string.IsNullOrWhiteSpace(serial) || !DiskGeometry.Supports(diskBytes)) throw new ArgumentException("Invalid target identity or capacity.");
             using (var source = File.OpenRead(imagePath))
-            using (var handle = CreateFile(@"\\.\PhysicalDrive" + number, 0xc0000000, 3, IntPtr.Zero, 3, 0x80000000, IntPtr.Zero)) {
+            using (var handle = CreateFile(@"\\.\PhysicalDrive" + number, inspect ? 0x80000000u : 0xc0000000u, 3, IntPtr.Zero, 3, 0x80000000, IntPtr.Zero)) {
                 if (handle.IsInvalid) throw new System.ComponentModel.Win32Exception(System.Runtime.InteropServices.Marshal.GetLastWin32Error());
                 byte[] id = Query(handle, 0x002d1080, 12), length = Query(handle, 0x0007405c, 8), geometry = Query(handle, 0x00070000, 24), attributes = Query(handle, 0x000700f0, 16);
                 if (BitConverter.ToUInt32(id, 0) != 7 || BitConverter.ToUInt32(id, 4) != number || BitConverter.ToInt64(length, 0) != diskBytes ||
                     BitConverter.ToUInt32(geometry, 20) != 512 || (BitConverter.ToUInt64(attributes, 8) & 3) != 1 ||
                     !string.Equals(StorageSerial(handle), serial, StringComparison.OrdinalIgnoreCase)) throw new IOException("Opened update target identity, geometry or offline state changed.");
-                using (var raw = new FileStream(handle, FileAccess.ReadWrite, 1, false)) {
+                using (var raw = new FileStream(handle, inspect ? FileAccess.Read : FileAccess.ReadWrite, 1, false)) {
                     var disk = new DeviceView(raw, diskBytes);
                     if (!string.IsNullOrEmpty(rollbackJournal)) { NexusUpdate.Engine.Rollback(disk, rollbackJournal); return null; }
                     NexusArchiveCapture.Reader.SurveyInstalled(disk, diskBytes);
                     var plan = NexusUpdate.Engine.Build(source, disk, imageSha256, requirements);
+                    if (inspect) return plan;
+                    Progress.Report("planning",1,1,"Ready to update. Installed files and write scope verified.");
                     Console.WriteLine("Applying " + plan.UpdatedFiles.Length + " program files" + (plan.KernelUpdated ? " and the LBA48 kernel" : "") +
                         " in " + plan.ChangedBytes + " changed bytes. Games, saves and catalogs are retained.");
                     NexusUpdate.Engine.Apply(disk, plan, folder); return plan;

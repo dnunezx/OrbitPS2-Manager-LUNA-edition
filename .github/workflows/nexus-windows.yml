@@ -31,6 +31,7 @@ jobs:
       - run: npm run build --prefix angular
       - run: npm run build
       - run: node scripts/fetch-redumper.js --platform=win --arch=x64
+      - run: npm run build:movie-tools
       - run: npx --no-install electron-builder --win --x64 --publish never
         env:
           CSC_IDENTITY_AUTO_DISCOVERY: 'false'
@@ -44,6 +45,7 @@ jobs:
           exe=(build/*.exe)
           [[ ${#zip[@]} == 1 && ${#exe[@]} == 1 ]]
           test -s build/win-unpacked/resources/redumper/bin/redumper.exe
+          test -s build/win-unpacked/resources/movie-tools/movie-file.exe
           diff -qr resources/nexus-installer build/win-unpacked/resources/nexus-installer
           mkdir staged
           cp "${zip[0]}" "staged/${prefix}-portable.zip"

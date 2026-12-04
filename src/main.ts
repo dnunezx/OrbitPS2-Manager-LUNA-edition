@@ -13,9 +13,12 @@ import PackageInfo from "../package.json";
 import { createLogger, setLogWindow } from "./logger";
 import { registerAllIpc } from "./ipc";
 import { registerNexusIpc } from "./ipc/nexus";
+import { registerVideoIpc } from "./video/video-ipc.cjs";
 
 const log = createLogger("main");
 const isNexusWriting = process.platform === "win32" ? registerNexusIpc() : () => false;
+
+if (process.platform === "win32") registerVideoIpc();
 
 const size = { minWidth: 800, minHeight: 600 };
 
