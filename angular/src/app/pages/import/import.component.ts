@@ -1,8 +1,7 @@
-import { Component, OnDestroy, OnInit } from '@angular/core';
+import { Component, OnDestroy } from '@angular/core';
 import { LucideAngularModule } from 'lucide-angular';
 import { LibraryService } from '../../shared/services/library.service';
 import { JobsService, ImportJobType } from '../../shared/services/jobs.service';
-import { SettingsService } from '../../shared/services/settings.service';
 import { AsyncPipe } from '@angular/common';
 
 interface StagedFile {
@@ -26,22 +25,16 @@ interface StagedFile {
   templateUrl: './import.component.html',
   styleUrl: './import.component.scss',
 })
-export class ImportComponent implements OnInit, OnDestroy {
+export class ImportComponent implements OnDestroy {
   constructor(
     public _libraryService: LibraryService,
     private _jobs: JobsService,
-    private _settings: SettingsService
   ) {}
 
   importMode: ImportJobType = 'ps2-dvd';
   downloadArtwork = true;
   /** PS2 DVD only: keep the original filename (new OPL convention). */
   keepOriginalName = false;
-  elfPrefix = 'XX.';
-  /** PS1 preparation target, persisted independently of the disc-type choice. */
-  launcherMode: 'popstarter' | 'popsloader' | 'psxcore' = 'popstarter';
-  /** PS1 only: VCD art naming convention. */
-  vcdArtNaming: 'gameId' | 'filename' = 'gameId';
   psxcoreStatus?: PsxcoreStatus;
   checkingPsxcore = false;
 
@@ -59,26 +52,12 @@ export class ImportComponent implements OnInit, OnDestroy {
     if (!result.canceled) await this.refreshPsxcoreStatus();
   }
 
-  async ngOnInit() {
-    const settings = await this._settings.load();
-    if (settings.ps1LauncherMode) {
-      this.launcherMode = settings.ps1LauncherMode;
-    }
-    if (this.launcherMode === 'psxcore') await this.refreshPsxcoreStatus();
-  }
-
   ngOnDestroy() {
     // Any ripped-but-not-yet-imported temp .iso would otherwise sit orphaned
     // on disk (several GB) once this page is left.
     for (const f of this.staged) {
       if (f.isTempRip) void window.libraryAPI.deleteTempDiscRip(f.path);
     }
-  }
-
-  setLauncherMode(mode: 'popstarter' | 'popsloader' | 'psxcore') {
-    this.launcherMode = mode;
-    void this._settings.set('ps1LauncherMode', mode);
-    if (mode === 'psxcore') void this.refreshPsxcoreStatus();
   }
 
   staged: StagedFile[] = [];
@@ -123,6 +102,7 @@ export class ImportComponent implements OnInit, OnDestroy {
   setMode(mode: ImportJobType) {
     this.importMode = mode;
     this.clearStaged();
+    if (mode === 'ps1') void this.refreshPsxcoreStatus();
   }
 
   async openDriveSelect() {
@@ -346,8 +326,6 @@ export class ImportComponent implements OnInit, OnDestroy {
         gameId: f.gameId,
         gameName: f.gameName,
         downloadArtwork: this.downloadArtwork,
-        elfPrefix: this.isGamePsx ? this.elfPrefix : undefined,
-        launcherMode: this.isGamePsx ? this.launcherMode : undefined,
         archiveEntry: f.archiveEntry,
         keepOriginalName: this.isGameDvd ? this.keepOriginalName : undefined,
       }))

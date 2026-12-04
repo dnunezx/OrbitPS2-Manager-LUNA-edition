@@ -20,11 +20,12 @@ const identities = load('angular/src/app/shared/utils/ps1-artwork-identities.ts'
 });
 const { ImportComponent } = load('angular/src/app/pages/import/import.component.ts', {
   '@angular/core': core, 'lucide-angular': {}, '@angular/common': {},
-  '../../shared/services/library.service': {}, '../../shared/services/jobs.service': {}, '../../shared/services/settings.service': {},
+  '../../shared/services/library.service': {}, '../../shared/services/jobs.service': {},
 });
 const { JobsService } = load('angular/src/app/shared/services/jobs.service.ts', {
   '@angular/core': core, rxjs,
   './logs.service': {}, './library.service': {}, './confirm-dialog.service': {},
+  '@shared/constants/artwork-presets': load('angular/src/app/shared/constants/artwork-presets.ts', {}),
 });
 const { LibraryService } = load('angular/src/app/shared/services/library.service.ts', {
   '@angular/core': core, rxjs, './logs.service': {}, './settings.service': {}, '../types/game.type': {},
@@ -32,7 +33,7 @@ const { LibraryService } = load('angular/src/app/shared/services/library.service
 });
 
 (async () => {
-  let queued, persisted, ipcCall, progressRemoved = false;
+  let queued, ipcCall, progressRemoved = false;
   global.window = { libraryAPI: {
     openAskGameFiles: async () => ({ canceled: false, filePaths: ['TwoDiscs.zip'] }),
     inspectPs1Source: async () => ({ success: true, path: 'TwoDiscs.zip', discs: ['Disc 1/Game.cue', 'Disc 2/Game.cue'] }),
@@ -42,19 +43,15 @@ const { LibraryService } = load('angular/src/app/shared/services/library.service
     tryDeterminePs1GameIdFromVcd: async () => ({ success: false }),
     validatePs1Vcd: async () => ({ success: true }),
   } };
-  const c = new ImportComponent({ currentDirectoryValue: 'X:\\' }, { enqueue: jobs => queued = jobs }, {
-    load: async () => ({ ps1LauncherMode: 'psxcore' }), set: async (...args) => persisted = args,
-  });
-  await c.ngOnInit(); assert.equal(c.launcherMode, 'psxcore'); assert.equal(c.psxcoreStatus.readyToLaunch, false);
-  c.setLauncherMode('psxcore'); assert.deepEqual(persisted, ['ps1LauncherMode', 'psxcore']);
-  c.setMode('ps1'); await c.addFiles(); assert.equal(c.staged.length, 2); assert.equal(c.readyCount, 0);
+  const c = new ImportComponent({ currentDirectoryValue: 'X:\\' }, { enqueue: jobs => queued = jobs });
+  c.setMode('ps1'); await c.addFiles(); assert.equal(c.psxcoreStatus.readyToLaunch, false); assert.equal(c.staged.length, 2); assert.equal(c.readyCount, 0);
   c.staged[1].selected = true; assert.equal(c.readyCount, 1); c.importAll();
-  assert.equal(queued.length, 1); assert.equal(queued[0].archiveEntry, 'Disc 2/Game.cue'); assert.equal(queued[0].launcherMode, 'psxcore');
+  assert.equal(queued.length, 1); assert.equal(queued[0].archiveEntry, 'Disc 2/Game.cue'); assert.equal('launcherMode' in queued[0], false);
   const jobs = Object.create(JobsService.prototype); jobs.patchJob = () => {};
   await jobs.runPs1Job({ ...queued[0], id: 'test' }, 'X:\\');
-  assert.equal(ipcCall[6], 'psxcore'); assert.equal(ipcCall[7], 'Disc 2/Game.cue'); assert.equal(progressRemoved, true);
+  assert.equal(ipcCall[5], 'Disc 2/Game.cue'); assert.equal(progressRemoved, true);
   c.setMode('ps2-cd'); c.staged = [{ key: 'manual.cue', path: 'manual.cue', selected: true, invalid: true, gameName: 'Manual PS2', gameId: 'SLUS_123.45' }];
-  assert.equal(c.readyCount, 1); c.importAll(); assert.equal(queued[0].launcherMode, undefined);
+  assert.equal(c.readyCount, 1); c.importAll(); assert.equal(queued[0].type, 'ps2-cd');
   c.setMode('ps2-dvd'); c.keepOriginalName = true;
   c.staged = [{ key: 'DVD.iso', path: 'DVD.iso', selected: true, invalid: false, gameName: 'PS2 DVD', gameId: 'SLUS_123.45' }];
   c.importAll(); assert.equal(queued[0].type, 'ps2-dvd'); assert.equal(queued[0].keepOriginalName, true);
@@ -71,7 +68,12 @@ const { LibraryService } = load('angular/src/app/shared/services/library.service
   let api;
   load('src/preload.ts', { electron: { contextBridge: { exposeInMainWorld: (name, value) => { if (name === 'libraryAPI') api = value; } },
     ipcRenderer: { invoke: (...args) => invokes.push(args) } } });
-  api.importPs1Game('archive.zip', 'X:\\', 'XX.', false, undefined, 'Game', 'psxcore', 'Disc 2/Game.cue');
-  assert.deepEqual(invokes[0], ['import-ps1-game', 'archive.zip', 'X:\\', 'XX.', false, undefined, 'Game', 'psxcore', 'Disc 2/Game.cue']);
-  console.log('PS1 renderer checks passed: persisted mode, explicit disc selection, queue/preload propagation, serial-free PS1 visibility, malformed rejection, PS2 manual import.');
+  api.importPs1Game('archive.zip', 'X:\\', false, undefined, 'Game', 'Disc 2/Game.cue');
+  assert.deepEqual(invokes[0], ['import-ps1-game', 'archive.zip', 'X:\\', false, undefined, 'Game', 'Disc 2/Game.cue']);
+  assert.equal(api.convertPs1ToPopsLoader, undefined);
+  assert.equal(api.convertPs1ToPopstarter, undefined);
+  const page = fs.readFileSync(path.join(__dirname, '../angular/src/app/pages/import/import.component.html'), 'utf8');
+  assert(page.includes('LUNA / PSXCore'));
+  assert.doesNotMatch(page, /POPSLoader|POPStarter|launcherMode/);
+  console.log('PS1 renderer checks passed: PSXCore-only imports, explicit disc selection, queue/preload propagation, serial-free PS1 visibility, malformed rejection, PS2 manual import.');
 })().catch(error => { console.error(error); process.exitCode = 1; });

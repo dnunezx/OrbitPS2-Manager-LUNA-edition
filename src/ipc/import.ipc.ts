@@ -50,21 +50,17 @@ export function registerImportIpc(): void {
       event,
       cueFilePath: string,
       oplRoot: string,
-      elfPrefix: string,
       downloadArtwork: boolean,
       gameId?: string,
       gameName?: string,
-      launcherMode?: "popstarter" | "popsloader" | "psxcore",
       archiveEntry?: string
     ) => {
       return importPs1Game(
         cueFilePath,
         oplRoot,
-        elfPrefix,
         downloadArtwork,
         gameId,
         gameName,
-        launcherMode,
         (percent, stage) => {
           event.sender.send("ps1-import-progress", { percent, stage });
         },

@@ -134,7 +134,7 @@ export class GamecardComponent {
     const g = this.game();
     if (!g) return false;
     const system = g.system ?? 'PS2';
-    if (g.isPs1Launcher || system === 'PS1') {
+    if (g.isPs1Launcher) {
       return !!g.path && !!g.gameId && !!g.title;
     }
     return (
@@ -145,12 +145,11 @@ export class GamecardComponent {
     );
   });
 
-  /** Label for the rename/convert menu entry, tailored to the game's system. */
+  /** Label for the rename menu entry, tailored to the game's system. */
   readonly renameMenuLabel = computed(() => {
     const g = this.game();
     if (!g) return 'Rename to convention…';
     if (g.isPs1Launcher) return 'Rename game…';
-    if ((g.system ?? 'PS2') === 'PS1') return 'Convert launcher…';
     return 'Rename to convention…';
   });
 

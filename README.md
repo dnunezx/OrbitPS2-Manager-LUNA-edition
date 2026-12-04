@@ -39,9 +39,7 @@ This project is derived from [OrbitPS2 Manager](https://github.com/Luden02/Orbit
 
 - **PS2 DVD** — import `ISO` / `ZSO` images
 - **PS2 CD** — copy existing `ISO` images or convert `CUE`/`BIN` (including multi-track) to ISO
-- **PS1** — convert `CUE`/`BIN`/`ZIP` to `VCD`, with a choice of launcher style:
-  - **POPStarter** (default) — auto-generates a POPStarter launcher under `APPS/`
-  - **RiptOPL / POPSLoader** — drops the VCD straight into `POPS/`/`VCD/` with no separate launcher
+- **PS1** — prepare CUE, BIN, ZIP, or VCD files for LUNA / PSXCore in the POPS folder.
 - **APPS** — import homebrew `ELF` executables with a custom title
 - **Automatic game-ID detection** by scanning the disc image (no need to look it up manually)
 - **Queued batch imports** with live progress for long operations
@@ -79,7 +77,6 @@ This project is derived from [OrbitPS2 Manager](https://github.com/Luden02/Orbit
 - **Invalid-file detection** for malformed or wrongly-named files
 - **Bulk auto-correction** — discover game IDs and rename in one pass, with optional artwork download
 - **Rename to convention** — switch between the legacy (`GAMEID.Title.iso`) and new OPL naming styles
-- **PS1 launcher style conversion** — switch existing PS1 games between **POPStarter** and **RiptOPL/POPSLoader** layouts, per game or **library-wide**
 - **Safe delete** — removes the game image, its artwork, and any paired PS1 launcher
 
 ### 🛠️ Quality of life
@@ -155,7 +152,7 @@ The **Library** page is your home base.
 - **System tabs** (PlayStation 2 / PlayStation 1 / Apps) filter the view; each shows a live count.
 - Use the **search** box, the **sort** dropdown (Name or Game ID, A–Z / Z–A), and the **grid / list** toggle to find things fast.
 - **Click a game** to open its **details view** — cover art, screenshots, region, format, size, and any available metadata.
-- Each game's **⋮ menu** exposes per-game actions: *Fetch artwork*, *Game settings*, *Convert to ZSO / Convert to ISO* (PS2), *Convert to BIN/CUE* (PS1), *Convert launcher* (PS1, POPStarter ⟷ RiptOPL/POPSLoader), *Rename*, and *Delete*.
+- Each game's **⋮ menu** exposes per-game actions: *Fetch artwork*, *Game settings*, *Convert to ZSO / Convert to ISO* (PS2), *Convert to BIN/CUE* (PS1), *Rename*, and *Delete*.
 - The **⋮ menu in the top-right** runs library-wide actions (see below).
 
 ## 3. Import games
@@ -173,10 +170,7 @@ Go to the **Import** page and follow the three steps:
 2. **Set options:**
    - **Download artwork after import** — grabs cover/icon/screenshot automatically.
    - *(PS2 DVD)* **Use new OPL naming** — saves as `<Title>.iso` instead of `SLES_123.45.<Title>.iso`; OPL reads the game ID from the disc's `SYSTEM.CNF`.
-   - *(PS1)* **Launcher style**:
-     - **POPStarter** (default) — auto-generates a POPStarter launcher in `APPS/`; the game shows up under the **Apps** tab.
-     - **RiptOPL / POPSLoader** — puts the `.vcd` straight into `POPS/`/`VCD/` with no separate launcher; the game shows up under the **PS1** tab.
-   - *(PS1, POPStarter style only)* **POPStarter prefix** — `XX.` for USB / MX4SIO, or `SB.` for an SMB network share.
+   - *(PS1)* Orbit prepares validated VCDs for LUNA / PSXCore in `POPS/`.
 
 3. **Select files & review** — add one or many files. The app auto-detects the game ID and name by reading each disc; if something can't be resolved it's flagged so you can fill it in manually. Click **Import** and watch the queued progress.
 
@@ -235,14 +229,7 @@ Switch a single game (**⋮ → Rename to convention**) or your whole library (t
 - **New** — `<Title>.iso` (OPL reads the ID from the disc)
 - **Old** — `<GAMEID>.<Title>.iso` (maximally compatible with older OPL builds)
 
-## 10. Switch a PS1 game's launcher style
-
-If you change your mind after importing, you can convert existing PS1 games between launcher styles:
-
-- **One game:** **⋮ → Convert launcher** (on a PS1 entry or its POPStarter launcher).
-- **Whole library:** top-right **⋮** — **Convert All PS1 games to RiptOPL/POPSLoader** (from the **Apps** tab) or **Convert All PS1 games to OPL/Popstarter** (from the **PS1** tab).
-
-## 11. Settings, appearance, logs & updates
+## 10. Settings, appearance, logs & updates
 
 - **Settings → Appearance** — pick a **Theme**: OrbitPS2 Dark, OrbitPS2 Light, OrbitPS2 (follows your system), or the original Legacy look.
 - **Settings → Library** — toggle *Reconnect on launch* and see your last mounted directory.

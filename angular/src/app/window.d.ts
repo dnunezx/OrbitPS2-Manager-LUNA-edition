@@ -107,43 +107,6 @@ declare interface Window {
     /** Remove all PS1 rename progress listeners. */
     removeAllRenamePs1ProgressListeners: () => void;
 
-    /**
-     * Converts a POPStarter-launched PS1 game to POPSLoader style: strips
-     * the GameID prefix from the VCD filename and deletes the APPS launcher
-     * folder.
-     */
-    convertPs1ToPopsLoader: (
-      vcdPath: string,
-      gameId: string,
-    ) => Promise<{ success: boolean; newVcdPath?: string; message?: string }>;
-
-    /** Listen for PS1-to-POPSLoader conversion progress events. */
-    onConvertPs1PopsLoaderProgress: (
-      callback: (progress: { percent: number; stage: string }) => void,
-    ) => void;
-
-    /** Remove all PS1-to-POPSLoader conversion progress listeners. */
-    removeAllConvertPs1PopsLoaderProgressListeners: () => void;
-
-    /**
-     * Reverses convertPs1ToPopsLoader: prefixes the VCD with its GameID,
-     * recreates the APPS/POPStarter launcher, and renames matching ART/
-     * files back to the launcher's ELF-filename convention.
-     */
-    convertPs1ToPopstarter: (
-      vcdPath: string,
-      gameId: string,
-      gameName: string,
-      elfPrefix: string,
-    ) => Promise<{ success: boolean; newVcdPath?: string; message?: string }>;
-
-    /** Listen for PS1-to-POPStarter conversion progress events. */
-    onConvertPs1PopstarterProgress: (
-      callback: (progress: { percent: number; stage: string }) => void,
-    ) => void;
-
-    /** Remove all PS1-to-POPStarter conversion progress listeners. */
-    removeAllConvertPs1PopstarterProgressListeners: () => void;
 
     /** Listen for PS1 delete progress events. */
     onDeletePs1Progress: (
@@ -232,17 +195,13 @@ declare interface Window {
 
     /**
      * Prepare a CUE/BIN, selected archive disc, or validated existing VCD.
-     * POPStarter creates its launcher; POPSLoader and PSXCore install directly
-     * in POPS. PSXCore permits games without a commercial serial.
      */
     importPs1Game: (
       cueFilePath: string,
       oplRoot: string,
-      elfPrefix: string,
       downloadArtwork: boolean,
       gameId?: string,
       gameName?: string,
-      launcherMode?: 'popstarter' | 'popsloader' | 'psxcore',
       archiveEntry?: string,
     ) => Promise<any>;
     inspectPs1Source: (file: string) => Promise<{ success: boolean; path?: string; discs?: string[]; message?: string }>;
@@ -606,7 +565,6 @@ declare interface AppSettings {
   /** Whether to auto-reconnect to the last directory on startup. */
   autoReconnect: boolean;
   /** Last-picked PS1 launcher style on the Import screen. */
-  ps1LauncherMode?: 'popstarter' | 'popsloader' | 'psxcore';
   psxcoreFiles?: { pops?: string; iop?: string };
   /** Optional Ember root/games folder overrides keyed by mounted OPL root. */
   emberDirectories?: Record<string, string>;

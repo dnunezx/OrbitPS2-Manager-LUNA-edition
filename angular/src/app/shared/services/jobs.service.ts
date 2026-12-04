@@ -24,9 +24,7 @@ export type ImportJobType =
   | 'vcd-to-bin'
   | 'apps'
   | 'artwork'
-  | 'rename'
-  | 'ps1-convert-popsloader'
-  | 'ps1-convert-popstarter';
+  | 'rename';
 export type JobStatus =
   | 'queued'
   | 'running'
@@ -43,15 +41,6 @@ export interface ImportJob {
   gameId: string;
   gameName: string;
   downloadArtwork: boolean;
-  /** PS1 only: POPStarter device prefix (e.g. "XX." / "SB."). */
-  elfPrefix?: string;
-  /**
-   * PS1 only: launcher style. "popstarter" (default) creates an APPS
-   * launcher and names the VCD "<GameID>.<Title>.VCD"; "popsloader" skips
-   * the launcher entirely and names the VCD just "<Title>.VCD".
-   * "psxcore" validates and installs directly in POPS with unique disc names.
-   */
-  launcherMode?: 'popstarter' | 'popsloader' | 'psxcore';
   archiveEntry?: string;
   /** Artwork only: which art database to pull from (defaults to PS2). */
   system?: 'PS1' | 'PS2';
@@ -271,7 +260,7 @@ export class JobsService {
         this.patchJob(next.id, {
           status: 'success',
           percent: 100,
-          stage: next.type === 'ps1' && next.launcherMode === 'psxcore' ? 'Installed — console integration pending' : 'Completed',
+          stage: next.type === 'ps1' ? 'Installed — console integration pending' : 'Completed',
           message: result?.message,
           finishedAt: Date.now(),
         });
@@ -358,13 +347,10 @@ export class JobsService {
         return this.runArtworkJob(job, dirPath);
       case 'rename':
         return this.runRenameJob(job);
-      case 'ps1-convert-popsloader':
-        return this.runPs1ConvertPopsLoaderJob(job);
-      case 'ps1-convert-popstarter':
-        return this.runPs1ConvertPopstarterJob(job);
       case 'ps2-dvd':
-      default:
         return this.runPs2DvdJob(job, dirPath);
+      default:
+        return { success: false, message: 'This job type is unavailable.' };
     }
   }
 
@@ -573,21 +559,6 @@ export class JobsService {
     );
   }
 
-  private async runPs1ConvertPopsLoaderJob(job: ImportJob) {
-    this.patchJob(job.id, { stage: 'Converting to POPSLoader…', percent: 50 });
-    return window.libraryAPI.convertPs1ToPopsLoader(job.filePath, job.gameId);
-  }
-
-  private async runPs1ConvertPopstarterJob(job: ImportJob) {
-    this.patchJob(job.id, { stage: 'Converting to POPStarter…', percent: 50 });
-    return window.libraryAPI.convertPs1ToPopstarter(
-      job.filePath,
-      job.gameId,
-      job.gameName,
-      job.elfPrefix || 'XX.',
-    );
-  }
-
   private async runZsoJob(job: ImportJob) {
     const zsoPath = job.filePath.replace(/\.iso$/i, '.zso');
     window.libraryAPI.onZsoCompressProgress((progress) =>
@@ -678,11 +649,9 @@ export class JobsService {
       return await window.libraryAPI.importPs1Game(
         job.filePath,
         dirPath,
-        job.elfPrefix || 'XX.',
         job.downloadArtwork,
         job.gameId || undefined,
         job.gameName || undefined,
-        job.launcherMode || 'popstarter',
         job.archiveEntry,
       );
     } finally {

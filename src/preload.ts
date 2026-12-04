@@ -96,41 +96,6 @@ function buildLibraryAPI() {
     removeAllRenamePs1ProgressListeners: () => {
       ipcRenderer.removeAllListeners("rename-ps1-progress");
     },
-    convertPs1ToPopsLoader: (vcdPath: string, gameId: string) =>
-      ipcRenderer.invoke("convert-ps1-to-popsloader", vcdPath, gameId),
-    onConvertPs1PopsLoaderProgress: (
-      callback: (progress: { percent: number; stage: string }) => void
-    ) => {
-      ipcRenderer.on("convert-ps1-popsloader-progress", (_event, progress) =>
-        callback(progress)
-      );
-    },
-    removeAllConvertPs1PopsLoaderProgressListeners: () => {
-      ipcRenderer.removeAllListeners("convert-ps1-popsloader-progress");
-    },
-    convertPs1ToPopstarter: (
-      vcdPath: string,
-      gameId: string,
-      gameName: string,
-      elfPrefix: string
-    ) =>
-      ipcRenderer.invoke(
-        "convert-ps1-to-popstarter",
-        vcdPath,
-        gameId,
-        gameName,
-        elfPrefix
-      ),
-    onConvertPs1PopstarterProgress: (
-      callback: (progress: { percent: number; stage: string }) => void
-    ) => {
-      ipcRenderer.on("convert-ps1-popstarter-progress", (_event, progress) =>
-        callback(progress)
-      );
-    },
-    removeAllConvertPs1PopstarterProgressListeners: () => {
-      ipcRenderer.removeAllListeners("convert-ps1-popstarter-progress");
-    },
     normalizeRiptOplPs1Storage: (params: {
       kind: "VCD" | "EMBER";
       sourcePath: string;
@@ -207,22 +172,18 @@ function buildLibraryAPI() {
     importPs1Game: (
       cueFilePath: string,
       oplRoot: string,
-      elfPrefix: string,
       downloadArtwork: boolean,
       gameId?: string,
       gameName?: string,
-      launcherMode?: "popstarter" | "popsloader" | "psxcore",
       archiveEntry?: string
     ) =>
       ipcRenderer.invoke(
         "import-ps1-game",
         cueFilePath,
         oplRoot,
-        elfPrefix,
         downloadArtwork,
         gameId,
         gameName,
-        launcherMode,
         archiveEntry
       ),
     onPs1ImportProgress: (

@@ -41,7 +41,7 @@
             (click)="setMode('ps1')"
           >
             <i-lucide name="gamepad-2" size="22"></i-lucide>
-            <span class="font-semibold">PS1 / POPS</span>
+            <span class="font-semibold">PS1 / PSXCore</span>
             <span class="type-sub">.cue / .bin / .zip / .vcd</span>
           </button>
           <button
@@ -68,21 +68,7 @@
         @if (isGamePsx) {
         <div class="mt-4 flex gap-2 rounded-md border border-info/30 bg-info/10 p-3 text-sm">
           <i-lucide name="info" size="16" class="mt-0.5 shrink-0 text-info"></i-lucide>
-          @if (launcherMode === 'psxcore') {
-          <span>Convert and validate PS1 discs for LUNA / PSXCore, then install them directly in /POPS. Console launch remains dependent on LUNA discovery and PSXCore handoff integration.</span>
-          } @else if (launcherMode === 'popsloader') {
-          <span
-            >PS1 import converts BIN/CUE to VCD format, detects the game ID,
-            and saves it as "&lt;Title&gt;.VCD" directly in the POPS folder —
-            no APPS launcher is created.</span
-          >
-          } @else {
-          <span
-            >PS1 import converts BIN/CUE to VCD format, detects the game ID,
-            places it in the POPS directory, and creates the
-            POPStarter launcher in APPS/POPS_&lt;Title&gt;.</span
-          >
-          }
+          <span>Prepare PS1 discs for LUNA / PSXCore and install validated VCDs in the POPS folder.</span>
         </div>
         }
       </section>
@@ -131,86 +117,10 @@
         </p>
         }
 
-        @if (isGamePsx) {
-        <div class="mt-5 border-t border-base-content/10 pt-4">
-          <span class="text-sm font-semibold">PS1 launcher style:</span>
-          <div class="mt-2 flex flex-col gap-2">
-            <label class="flex cursor-pointer items-start gap-2">
-              <input type="radio" name="radio-launchermode" class="radio radio-primary radio-sm mt-0.5"
-                [checked]="launcherMode === 'psxcore'" (change)="setLauncherMode('psxcore')" />
-              <span class="leading-tight"><span class="text-sm">LUNA / PSXCore</span>
-                <span class="block text-[0.68rem] text-base-content/55">Validated VCDs in /POPS with collision-safe title and disc names. No per-game launcher.</span>
-              </span>
-            </label>
-            <label class="flex cursor-pointer items-start gap-2">
-              <input
-                type="radio"
-                name="radio-launchermode"
-                class="radio radio-primary radio-sm mt-0.5"
-                [checked]="launcherMode === 'popstarter'"
-                (change)="setLauncherMode('popstarter')"
-              />
-              <span class="leading-tight">
-                <span class="text-sm">POPStarter (default)</span>
-                <span class="block text-[0.68rem] text-base-content/55">
-                  Creates an APPS launcher entry. VCD is named
-                  "&lt;GameID&gt;.&lt;Title&gt;.VCD".
-                </span>
-              </span>
-            </label>
-            <label class="flex cursor-pointer items-start gap-2">
-              <input
-                type="radio"
-                name="radio-launchermode"
-                class="radio radio-primary radio-sm mt-0.5"
-                [checked]="launcherMode === 'popsloader'"
-                (change)="setLauncherMode('popsloader')"
-              />
-              <span class="leading-tight">
-                <span class="text-sm">RiptOPL / POPSLoader</span>
-                <span class="block text-[0.68rem] text-base-content/55">
-                  No launcher app. VCD is named "&lt;Title&gt;.VCD" so
-                  POPSLoader's disc-swap and per-game files work correctly.
-                </span>
-              </span>
-            </label>
-          </div>
-        </div>
-        }
-
-        @if (isGamePsx && launcherMode === 'popstarter') {
-        <div class="mt-5 border-t border-base-content/10 pt-4">
-          <span class="text-sm font-semibold"
-            >POPStarter prefix — tells OPL which device holds the VCD:</span
-          >
-          <div class="mt-2 flex flex-col gap-2">
-            <label class="flex cursor-pointer items-center gap-2">
-              <input
-                type="radio"
-                name="radio-elfprefix"
-                class="radio radio-primary radio-sm"
-                [checked]="elfPrefix === 'XX.'"
-                (change)="elfPrefix = 'XX.'"
-              />
-              <span class="text-sm">XX. — USB / MX4SIO (MX4SIO requires extra drivers)</span>
-            </label>
-            <label class="flex cursor-pointer items-center gap-2">
-              <input
-                type="radio"
-                name="radio-elfprefix"
-                class="radio radio-primary radio-sm"
-                [checked]="elfPrefix === 'SB.'"
-                (change)="elfPrefix = 'SB.'"
-              />
-              <span class="text-sm">SB. — SMB network share</span>
-            </label>
-          </div>
-        </div>
-        }
       </section>
 
       <!-- Step 3 — select files & review -->
-      @if (isGamePsx && launcherMode === 'psxcore') {
+      @if (isGamePsx) {
       <section class="glass rounded-box p-5">
         <h2 class="font-display text-sm font-semibold">PSXCore drive files</h2>
         <p class="mt-2 text-xs text-base-content/60">The PSXCore bootstrap is installed on your PS2 memory card. Only drive runtime files are checked here; these read-only checks do not block game preparation. Saves and cards are managed on the console.</p>

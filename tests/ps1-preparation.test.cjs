@@ -50,15 +50,14 @@ async function nativeCheck(file, expected = true) {
   assert.equal(result.status === 0, expected, result.stderr || result.stdout); nativeChecks++;
 }
 async function file(root, name, data) { const p = path.join(root, name); await fs.writeFile(p, data); return p; }
-async function importDisc(source, root, title, mode = 'psxcore', entry, art = false) {
-  return importPs1Game(source, root, 'XX.', art, undefined, title, mode, undefined, entry);
+async function importDisc(source, root, title, entry, art = false) {
+  return importPs1Game(source, root, art, undefined, title, undefined, entry);
 }
 
 (async () => {
   const root = appRoot;
   const source = path.join(root, 'sources'), drive = path.join(root, 'drive');
-  await fs.mkdir(source); await fs.mkdir(drive); await fs.mkdir(path.join(root, 'assets'));
-  await file(path.join(root, 'assets'), 'POPSTARTER.ELF', Buffer.from('test launcher'));
+  await fs.mkdir(source); await fs.mkdir(drive);
   try {
     const bin = await file(source, 'Single.bin', raw(8));
     const cue = await file(source, 'Single.cue', 'FILE "Single.bin" BINARY\n TRACK 01 MODE2/2352\n INDEX 01 00:00:00\n');
@@ -138,7 +137,7 @@ async function importDisc(source, root, title, mode = 'psxcore', entry, art = fa
       assert.deepEqual((await inspectPs1Source(p)).discs, ['Disc 1/Game.cue', 'Disc 2/Game.VCD']);
       const bad = await importDisc(p, drive, 'Game'); assert.equal(bad.success, false); assert.match(bad.message, /Select a disc/);
       for (const [entry, disc] of [['Disc 1/Game.cue', 1], ['Disc 2/Game.VCD', 2]]) {
-        const r = await importDisc(p, drive, 'Game', 'psxcore', entry); assert(r.success, r.message);
+        const r = await importDisc(p, drive, 'Game', entry); assert(r.success, r.message);
         assert.match(r.vcdPath, new RegExp('Disc ' + disc)); await nativeCheck(r.vcdPath);
       }
       const dirs = await fs.readdir(os.tmpdir()); assert(!dirs.some(n => n.startsWith('luna-ps1-zip-')));
@@ -170,7 +169,7 @@ async function importDisc(source, root, title, mode = 'psxcore', entry, art = fa
       const q = path.join(source, 'Unsafe.zip'); unsafe.writeZip(q); await assert.rejects(inspectPs1Source(q), /unsafe paths/);
       const duplicate = new AdmZip(); duplicate.addFile('Game.cue', Buffer.from('invalid')); duplicate.addFile('game.CUE', Buffer.from('invalid'));
       const d = path.join(source, 'Duplicate.zip'); duplicate.writeZip(d); await assert.rejects(inspectPs1Source(d), /duplicate paths/);
-      const failed = await importPs1Game(cue, drive, 'XX.', false, undefined, 'Interrupted Import', 'psxcore', percent => {
+      const failed = await importPs1Game(cue, drive, false, undefined, 'Interrupted Import', percent => {
         if (percent >= 35) throw new Error('interrupted import');
       });
       assert.equal(failed.success, false); assert.match(failed.message, /interrupted import/); await noTemps(drive);
@@ -241,16 +240,15 @@ async function importDisc(source, root, title, mode = 'psxcore', entry, art = fa
         assert.deepEqual(await fs.readFile(single), sourceBefore);
       } finally { fs.link = originalLink; }
     });
-    await test('POPStarter/POPSLoader retain layouts and refuse collisions', async () => {
-      const pop = await importDisc(cue, drive, 'Legacy', 'popstarter'); assert(pop.success, pop.message);
-      assert.match(pop.vcdPath, /HBRW_\d{3}\.\d{2}\.Legacy\.VCD$/);
-      const launcher = path.join(drive, 'APPS', 'POPS_Legacy'); assert((await fs.readdir(launcher)).some(n => n.startsWith('XX.') && n.endsWith('.ELF')));
-      const before = await fs.readFile(path.join(launcher, 'title.cfg'));
-      const again = await importDisc(cue, drive, 'Legacy', 'popstarter'); assert.equal(again.success, false);
-      assert.deepEqual(await fs.readFile(path.join(launcher, 'title.cfg')), before);
-      const r = await importDisc(cue, drive, 'Ript', 'popsloader'); assert(r.success, r.message);
-      assert.equal(path.basename(r.vcdPath), 'Ript.VCD'); await absent(path.join(drive, 'APPS', 'POPS_Ript'));
-      assert.equal((await importDisc(cue, drive, 'Ript', 'popsloader')).success, false);
+    await test('PSXCore import leaves existing launcher files in place', async () => {
+      const apps = path.join(drive, 'APPS');
+      await fs.mkdir(apps, { recursive: true });
+      const marker = await file(apps, 'existing.cfg', 'Existing launch setup');
+      const imported = await importDisc(cue, drive, 'PSXCore Only');
+      assert(imported.success, imported.message);
+      assert.equal(path.basename(imported.vcdPath), 'PSXCore Only.VCD');
+      assert.deepEqual(await fs.readdir(apps), ['existing.cfg']);
+      assert.equal(await fs.readFile(marker, 'utf8'), 'Existing launch setup');
     });
     await test('existing PS2 CD conversion still extracts original 2048-byte sector data', async () => {
       const p = await importPs2CdGame(cue, drive, 'SLUS_123.45', 'PS2 Test', false); assert(p.success, p.message);
@@ -261,12 +259,18 @@ async function importDisc(source, root, title, mode = 'psxcore', entry, art = fa
       const r = await importPs2CdGame(c, drive, 'SLUS_123.46', 'PS2 Cooked', false); assert(r.success, r.message);
       assert.deepEqual(await fs.readFile(r.isoPath), await fs.readFile(cooked));
     });
-    await test('settings retain PSXCore selection without changing other preferences', async () => {
-      const previous = getSettings(); setSetting('ps1LauncherMode', 'psxcore');
-      assert.equal(getSettings().ps1LauncherMode, 'psxcore'); assert.equal(getSettings().theme, previous.theme);
+    await test('old launcher settings are dropped and other preferences survive', async () => {
+      const settings = path.join(appRoot, 'settings.json');
+      for (const ps1LauncherMode of ['popstarter', 'popsloader', 'psxcore']) {
+        await fs.writeFile(settings, JSON.stringify({ ps1LauncherMode, theme: 'legacy', autoReconnect: false }));
+        assert.equal('ps1LauncherMode' in getSettings(), false);
+        assert.equal(getSettings().theme, 'legacy');
+        assert.equal(setSetting('lastDirectory', drive).autoReconnect, false);
+        assert.equal('ps1LauncherMode' in JSON.parse(await fs.readFile(settings, 'utf8')), false);
+      }
     });
     await test('LUNA artwork uses serial convention and preserves existing art', async () => {
-      const r = await importPs1Game(cue, drive, 'XX.', true, 'SLUS_123.45', 'Serial', 'psxcore'); assert(r.success, r.message);
+      const r = await importPs1Game(cue, drive, true, 'SLUS_123.45', 'Serial'); assert(r.success, r.message);
       const args = artworkCalls.at(-1); assert.equal(args[3], 'SLUS_123.45'); assert.deepEqual(args[4], ['COV', 'PSBBN']); assert.equal(args[5], true);
     });
     await test('PSXCore status checks drive firmware and ignores legacy memory-card bootstrap settings', async () => {
