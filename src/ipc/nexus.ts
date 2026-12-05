@@ -71,8 +71,8 @@ export function registerNexusIpc() {
   ipcMain.handle("nexus-manager:list-drives", (event) => {
     requireWindow(event);
     return runExclusive(async () => {
-      await currentPackage(event.sender);
-      return jobs.list();
+      const pkg = await currentPackage(event.sender);
+      return jobs.list(pkg);
     });
   });
 

@@ -18,8 +18,8 @@ class NexusJobs {
       ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', path.join(this.resources, script), ...args],
       { windowsHide: true, maxBuffer: 1024 * 1024 }, (error, stdout) => error ? reject(error) : resolve(stdout || '')));
   }
-  async list() {
-    const raw = await this.exec('Get-Nexus-Targets.ps1', []);
+  async list(pkg) {
+    const raw = await this.exec('Get-Nexus-Targets.ps1', pkg?.engine ? ['-PackageEngine'] : []);
     const data = JSON.parse(raw.replace(/^\uFEFF/, '').trim());
     if (!Array.isArray(data)) throw new Error('The drive inventory returned an invalid result.');
     this.targets.clear();

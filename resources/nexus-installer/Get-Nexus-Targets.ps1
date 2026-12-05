@@ -1,4 +1,5 @@
-﻿$ErrorActionPreference='Stop'
+﻿param([switch]$PackageEngine)
+$ErrorActionPreference='Stop'
 . (Join-Path $PSScriptRoot 'Nexus-DiskGeometry.ps1')
 $gameOffset=8623489024L
 [Console]::OutputEncoding=[Text.UTF8Encoding]::new($false)
@@ -8,14 +9,14 @@ function GetNexusTargets {
         $reasons=@(
             if($disk.IsBoot -or $disk.IsSystem){'Windows boot/system disk'}
             if($disk.BusType -ne 'USB'){'Requires USB-to-SATA for this profile'}
-            GetNexusCapacityReason $disk.Size
-            if($disk.LogicalSectorSize -ne 512){'Requires 512-byte logical sectors'}
+            if (!$PackageEngine) { GetNexusCapacityReason $disk.Size }
+            if(!$PackageEngine -and $disk.LogicalSectorSize -ne 512){'Requires 512-byte logical sectors'}
             if($disk.IsReadOnly){'Drive is read-only'}
             if($disk.IsClustered){'Drive belongs to a Windows cluster'}
             if(!([string]$disk.SerialNumber).Trim() -or !([string]$disk.UniqueId).Trim() -or !([string]$disk.Path).Trim()){'Drive identity is incomplete'}
         )
         $updateReasons=@($reasons)
-        if($disk.PartitionStyle -ne 'MBR' -or $disk.NumberOfPartitions -ne 3){$updateReasons+='Requires an existing Nexus hybrid layout'}
+        if(!$PackageEngine -and ($disk.PartitionStyle -ne 'MBR' -or $disk.NumberOfPartitions -ne 3)){$updateReasons+='Requires an existing Nexus hybrid layout'}
         $storage=$null
         if(!$disk.IsBoot -and !$disk.IsSystem -and $disk.PartitionStyle -eq 'MBR'){
             try {

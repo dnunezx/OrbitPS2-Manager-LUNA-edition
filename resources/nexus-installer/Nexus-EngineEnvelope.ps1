@@ -80,7 +80,7 @@ function StageNexusEngine($Request, [string]$Stage, [string]$TrustKey) {
             !$seen.ContainsKey($doc.system.name) -or !$seen.ContainsKey($doc.fresh.name) -or
             $seen['nexus-package.json'].sha256 -cne $Request.manifestSha256 -or
             $seen[$doc.system.name].bytes -le 0 -or $doc.reservationBytes -lt $seen[$doc.system.name].bytes -or
-            $doc.fresh.diskBytes -le $doc.reservationBytes -or $doc.fresh.diskBytes -ne $Request.target.Size) { throw 'Incomplete engine package or target geometry.' }
+            $doc.fresh.diskBytes -le $doc.reservationBytes -or $Request.target.Size -le $doc.reservationBytes) { throw 'Incomplete engine package or target geometry.' }
         [IO.File]::WriteAllBytes((Join-Path $Stage 'nexus-engine.json'), $raw)
         [IO.File]::WriteAllBytes((Join-Path $Stage 'nexus-engine.sig'), (ReadNexusEngineBytes $signature))
         return [pscustomobject]@{entry=(Join-Path $Stage $doc.engine.entry);handles=$handles;version=$doc.engine.version;image=(Join-Path $Stage $doc.system.name)}
