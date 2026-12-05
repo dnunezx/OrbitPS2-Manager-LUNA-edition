@@ -33,7 +33,7 @@ class NexusJobs {
         updateReasons: disk.UpdateReasons, freshReasons: disk.FreshReasons, storage: disk.Storage };
     });
   }
-  async start(pkg, token, mode, confirmation, notify, language) {
+  async start(pkg, token, mode, confirmation, notify, language, languagePack) {
     const disk = this.targets.get(token);
     if (!disk) throw new Error('Refresh drives and select your HDD again.');
     if (!['update', 'fresh'].includes(mode)) throw new Error('Choose update or fresh install.');
@@ -44,13 +44,14 @@ class NexusJobs {
     }
     if (pkg.languages?.length && !pkg.languages.some(item => item.code === language)) throw new Error('Choose a dashboard language from this package.');
     if (!pkg.languages?.length && language !== undefined) throw new Error('This package does not supply language choices.');
+    if (languagePack && !pkg.languagePack) throw new Error('This image does not support separate language packs.');
     const id = randomUUID(), folder = path.join(this.profile, 'nexus-jobs', id);
     await this.io.mkdir(folder, { recursive: true });
     const requestPath = path.join(folder, 'request.json');
     const request = JSON.stringify({ version: 1, id, mode, imagePath: pkg.system.file,
       manifestSha256: pkg.engine?.packageManifestSha256 ?? pkg.manifestSha256,
       ...(pkg.engine ? {engineEnvelope: pkg.engine.envelope, engineEnvelopeSha256: pkg.manifestSha256} : {}),
-      ...(language ? {language} : {}), target: disk, confirmation: mode === 'fresh' ? confirmation.trim() : '' });
+      ...(language ? {language} : {}), ...(languagePack ? {languagePack} : {}), target: disk, confirmation: mode === 'fresh' ? confirmation.trim() : '' });
     await this.io.writeFile(requestPath, request, { flag: 'wx' });
     const digest = createHash('sha256').update(request).digest('hex');
     const log = path.join(folder, 'operation.log'); this.logs.set(id, log);

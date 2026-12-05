@@ -23,6 +23,15 @@ async function regularFile(folder, name, bytes) {
   if (!item.isFile() || (bytes !== undefined && item.size !== bytes)) throw new Error('Engine package file size differs: ' + name);
   return current;
 }
+async function verifyReleaseSignature(raw, signature, resources) {
+  const xml = await fs.readFile(path.join(resources, 'nexus-release-public.xml'), 'utf8');
+  const modulus = /<Modulus>([^<]+)<\/Modulus>/.exec(xml)?.[1];
+  const exponent = /<Exponent>([^<]+)<\/Exponent>/.exec(xml)?.[1];
+  if (!modulus || !exponent) throw new Error('Invalid Orbit engine trust key.');
+  const key = createPublicKey({format: 'jwk', key: {kty: 'RSA',
+    n: Buffer.from(modulus, 'base64').toString('base64url'), e: Buffer.from(exponent, 'base64').toString('base64url')}});
+  return verify('RSA-SHA256', raw, key, signature);
+}
 async function readEnginePackage(image, resources) {
   const folder = await fs.realpath(path.dirname(image));
   const envelope = path.join(folder, envelopeName);
@@ -31,13 +40,7 @@ async function readEnginePackage(image, resources) {
   if (stat.size > 65536) throw new Error('Engine envelope is too large.');
   const raw = await fs.readFile(envelope);
   const signature = await fs.readFile(await regularFile(folder, 'nexus-engine.sig', 384));
-  const xml = await fs.readFile(path.join(resources, 'nexus-release-public.xml'), 'utf8');
-  const modulus = /<Modulus>([^<]+)<\/Modulus>/.exec(xml)?.[1];
-  const exponent = /<Exponent>([^<]+)<\/Exponent>/.exec(xml)?.[1];
-  if (!modulus || !exponent) throw new Error('Invalid Orbit engine trust key.');
-  const key = createPublicKey({format: 'jwk', key: {kty: 'RSA',
-    n: Buffer.from(modulus, 'base64').toString('base64url'), e: Buffer.from(exponent, 'base64').toString('base64url')}});
-  if (!verify('RSA-SHA256', raw, key, signature)) throw new Error('Nexus engine signature verification failed.');
+  if (!(await verifyReleaseSignature(raw, signature, resources))) throw new Error('Nexus engine signature verification failed.');
   const doc = JSON.parse(raw.toString('utf8'));
   if (doc.format !== 'nexus-engine-package' || doc.version !== 1 || doc.engine?.interface !== 1 ||
       !/^[A-Za-z0-9][A-Za-z0-9._-]{0,79}$/.test(doc.engine?.version || '') ||
@@ -49,6 +52,7 @@ async function readEnginePackage(image, resources) {
       !relativeName(doc.engine.entry) || !doc.engine.entry.startsWith('engine/') || !doc.engine.entry.endsWith('.ps1')) {
     throw new Error('Unsupported Nexus engine envelope, platform or interface.');
   }
+  const languagePack = doc.options?.languagePack === 1;
   const languages = doc.options?.languages;
   if (languages !== undefined && (!Array.isArray(languages) || !languages.length || languages.length > 32 ||
       languages.some(item => !/^[a-z]{3}$/.test(item?.code || '') || typeof item.label !== 'string' || !item.label.length || item.label.length > 80) ||
@@ -69,7 +73,7 @@ async function readEnginePackage(image, resources) {
       !Number.isSafeInteger(doc.fresh.diskBytes) || !Number.isSafeInteger(doc.reservationBytes) ||
       declared(doc.system.name).bytes <= 0 || doc.reservationBytes < declared(doc.system.name).bytes ||
       doc.fresh.diskBytes <= doc.reservationBytes) throw new Error('Incomplete engine package or disk layout.');
-  return {release: doc.release, profile: doc.profile, languages,
+  return {release: doc.release, profile: doc.profile, languages, languagePack,
     system: {...declared(doc.system.name), file: path.join(folder, doc.system.name)},
     fresh: {...declared(doc.fresh.name), diskBytes: doc.fresh.diskBytes, file: path.join(folder, doc.fresh.name)},
     reservationBytes: doc.reservationBytes, manifest: envelope,
@@ -77,4 +81,4 @@ async function readEnginePackage(image, resources) {
     engine: {envelope, version: doc.engine.version, packageManifestSha256: declared(doc.packageManifest).sha256},
     engineFiles: doc.files.map(file => ({...file, file: path.join(folder, ...file.name.split('/'))}))};
 }
-module.exports = {readEnginePackage};
+module.exports = {readEnginePackage, verifyReleaseSignature};

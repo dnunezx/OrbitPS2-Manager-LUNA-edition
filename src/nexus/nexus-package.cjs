@@ -98,7 +98,7 @@ async function readPackage(selectedImage,resources=path.join(process.resourcesPa
     compatibility = JSON.parse(stdout.trim());
     if (compatibility.fresh && compatibility.update) throw new Error([...(new Set(Object.values(compatibility)))].join(' '));
   }
-  return { release: doc.release, system, fresh, manifest, manifestSha256, compatibility, languages: undefined };
+  return { release: doc.release, system, fresh, manifest, manifestSha256, compatibility, languages: undefined, languagePack: false };
 }
 
 async function verifyPackage(selectedImage,resources) {

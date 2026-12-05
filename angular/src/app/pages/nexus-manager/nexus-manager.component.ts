@@ -2,7 +2,7 @@
 import { Component, computed, inject, Injectable, signal } from '@angular/core';
 import { LucideAngularModule } from 'lucide-angular';
 interface Layout { systemBytes: number; reservationBytes: number; gamesBytes: number; }
-interface SelectedImage { image: string; release: string; diskBytes: number; layout: Layout; languages?: {code: string; label: string}[]; }
+interface SelectedImage { image: string; release: string; diskBytes: number; layout: Layout; languages?: {code: string; label: string}[]; languagePack?: boolean; }
 interface Drive {
   token: string; number: number; model: string; serial: string; bytes: number; layout: string; partitions: number; offline: boolean;
   logicalSectorBytes: number; physicalSectorBytes: number; updateEligible: boolean; freshEligible: boolean;
@@ -17,6 +17,8 @@ declare global {
   interface Window {
     nexusManagerAPI?: {
       chooseImage(): Promise<SelectedImage | null>;
+      chooseLanguagePack(): Promise<{name: string} | null>;
+      removeLanguagePack(): Promise<void>;
       listDrives(): Promise<Drive[]>;
       startJob(token: string, mode: 'update' | 'fresh', confirmation: string, language?: string): Promise<JobProgress>;
       onJobProgress(callback: (progress: JobProgress) => void): () => void;
@@ -33,6 +35,7 @@ export class NexusManagerState {
   readonly token = signal('');
   readonly confirmation = signal('');
   readonly language = signal('');
+  readonly languagePack = signal<{name: string} | null>(null);
   readonly choosing = signal(false);
   readonly listing = signal(false);
   readonly running = signal(false);
@@ -64,12 +67,32 @@ export class NexusManagerState {
   reasons(drive: Drive) { return (this.mode() === 'update' ? drive.updateReasons : drive.freshReasons).join('. '); }
   async chooseImage() {
     if (this.locked()) return;
-    this.selected.set(null); this.drives.set([]); this.token.set(''); this.progress.set(null); this.error.set(''); this.choosing.set(true);
+    this.selected.set(null); this.languagePack.set(null); this.drives.set([]); this.token.set(''); this.progress.set(null); this.error.set(''); this.choosing.set(true);
     try {
       this.selected.set(await this.api.chooseImage());
       this.language.set('');
       this.choosing.set(false);
       if (this.selected()) await this.refreshDrives();
+    } catch (error) { this.error.set(this.message(error)); }
+    finally { this.choosing.set(false); }
+  }
+  async chooseLanguagePack() {
+    if (this.locked()) return;
+    this.choosing.set(true);
+    this.error.set('');
+    try {
+      const pack = await this.api.chooseLanguagePack();
+      if (pack) this.languagePack.set(pack);
+    } catch (error) { this.error.set(this.message(error)); }
+    finally { this.choosing.set(false); }
+  }
+  async removeLanguagePack() {
+    if (this.locked()) return;
+    this.choosing.set(true);
+    this.error.set('');
+    try {
+      await this.api.removeLanguagePack();
+      this.languagePack.set(null);
     } catch (error) { this.error.set(this.message(error)); }
     finally { this.choosing.set(false); }
   }

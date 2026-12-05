@@ -5,6 +5,7 @@ import { pathToFileURL } from "node:url";
 import { app, BrowserWindow, dialog, ipcMain, shell, type IpcMainInvokeEvent } from "electron";
 import { layout, NexusJobs } from "../nexus/nexus-jobs.cjs";
 import { readPackage, verifyPackage } from "../nexus/nexus-package.cjs";
+import { readLanguagePack } from "../nexus/language-pack.cjs";
 
 export function registerNexusIpc() {
   const renderer = pathToFileURL(path.resolve(__dirname, "../../angular/browser/index.html"));
@@ -18,7 +19,7 @@ export function registerNexusIpc() {
     powershell: path.join(process.env.SystemRoot ?? "C:\\Windows", "System32/WindowsPowerShell/v1.0/powershell.exe"),
     execFile,
   });
-  const selections = new WeakMap<Electron.WebContents, { image: string; manifestSha256: string }>();
+  const selections = new WeakMap<Electron.WebContents, { image: string; manifestSha256: string; languagePack?: Awaited<ReturnType<typeof readLanguagePack>> }>();
   let busy = false;
   let diskJob = false;
 
@@ -64,7 +65,32 @@ export function registerNexusIpc() {
       if (choice.canceled) return null;
       const pkg = await verifyPackage(choice.filePaths[0], resources);
       selections.set(event.sender, { image: pkg.system.file, manifestSha256: pkg.manifestSha256 });
-      return { image: pkg.system.file, release: pkg.release, diskBytes: pkg.fresh.diskBytes, layout: layout(pkg), languages: pkg.languages };
+      return { image: pkg.system.file, release: pkg.release, diskBytes: pkg.fresh.diskBytes, layout: layout(pkg), languages: pkg.languages, languagePack: pkg.languagePack };
+    });
+  });
+
+  ipcMain.handle("nexus-manager:choose-language-pack", (event) => {
+    const win = requireWindow(event);
+    return runExclusive(async () => {
+      const pkg = await currentPackage(event.sender);
+      if (!pkg.languagePack) throw new Error("This image does not support separate language packs.");
+      const choice = await dialog.showOpenDialog(win, {
+        title: "Add a Nexus language pack",
+        properties: ["openFile"],
+        filters: [{ name: "Nexus language pack", extensions: ["nexus-lang"] }],
+      });
+      if (choice.canceled) return null;
+      const pack = await readLanguagePack(choice.filePaths[0], pkg, resources);
+      selections.get(event.sender)!.languagePack = pack;
+      return { name: pack.name };
+    });
+  });
+
+  ipcMain.handle("nexus-manager:remove-language-pack", (event) => {
+    requireWindow(event);
+    return runExclusive(async () => {
+      const choice = selections.get(event.sender);
+      if (choice) delete choice.languagePack;
     });
   });
 
@@ -84,7 +110,7 @@ export function registerNexusIpc() {
         const pkg = await currentPackage(event.sender);
         return await jobs.start(pkg, token, mode, confirmation, (update: unknown) => {
           if (!event.sender.isDestroyed()) event.sender.send("nexus-manager:job-progress", update);
-        }, language);
+        }, language, selections.get(event.sender)?.languagePack);
       } finally {
         diskJob = false;
       }

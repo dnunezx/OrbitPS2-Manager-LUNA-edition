@@ -37,6 +37,16 @@
             <label class="flex cursor-pointer items-start gap-3"><input type="radio" name="nexus-mode" class="radio radio-primary mt-1" [checked]="state.mode() === 'update'" (change)="state.changeMode('update')" /><span><strong>Update only</strong><span class="mt-1 block text-sm text-base-content/70">Keep your games, saves, settings and library.</span></span></label>
             <label class="flex cursor-pointer items-start gap-3"><input type="radio" name="nexus-mode" class="radio radio-primary mt-1" [checked]="state.mode() === 'fresh'" (change)="state.changeMode('fresh')" /><span><strong>Format drive and install fresh</strong><span class="mt-1 block text-sm text-base-content/70">Erase the selected drive and create a clean Nexus installation.</span></span></label>
           </fieldset>
+          @if (state.selected()?.languagePack) {
+            <div class="mt-5" aria-labelledby="nexus-language-pack-label">
+              <p id="nexus-language-pack-label" class="text-sm font-semibold">Dashboard language pack <span class="font-normal">(optional)</span></p>
+              @if (state.languagePack(); as pack) {<p class="mt-2 text-sm" role="status">{{ pack.name }}</p>}
+              <div class="mt-2 flex gap-2">
+                <button type="button" class="btn btn-outline btn-sm" [disabled]="state.locked()" (click)="state.chooseLanguagePack()">{{ state.languagePack() ? 'Change language pack…' : 'Add language pack…' }}</button>
+                @if (state.languagePack()) {<button type="button" class="btn btn-ghost btn-sm" [disabled]="state.locked()" (click)="state.removeLanguagePack()">Remove</button>}
+              </div>
+            </div>
+          }
           @if (state.selected()?.languages; as languages) {
             <label for="nexus-language" class="mt-5 block text-sm font-semibold">Dashboard language</label>
             <select id="nexus-language" class="select mt-2 w-full" [value]="state.language()" [disabled]="state.locked()" (change)="state.language.set($any($event.target).value)">

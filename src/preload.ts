@@ -434,6 +434,8 @@ if (process.platform === "win32") {
   });
   contextBridge.exposeInMainWorld("nexusManagerAPI", {
     chooseImage: () => ipcRenderer.invoke("nexus-manager:choose-image"),
+    chooseLanguagePack: () => ipcRenderer.invoke("nexus-manager:choose-language-pack"),
+    removeLanguagePack: () => ipcRenderer.invoke("nexus-manager:remove-language-pack"),
     listDrives: () => ipcRenderer.invoke("nexus-manager:list-drives"),
     startJob: (token: string, mode: "update" | "fresh", confirmation: string, language?: string) =>
       ipcRenderer.invoke("nexus-manager:start-job", token, mode, confirmation, language),

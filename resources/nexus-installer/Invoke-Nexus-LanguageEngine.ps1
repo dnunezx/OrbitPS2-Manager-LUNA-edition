@@ -6,10 +6,22 @@ $ErrorActionPreference = 'Stop'
 $mode = (Get-Content -Raw -LiteralPath $RequestPath | ConvertFrom-Json).mode
 $request = ReadNexusGuiRequest $RequestPath $RequestSha256 $mode
 $folder = [IO.Path]::GetDirectoryName($request.imagePath)
-$index = Get-Content -Raw -LiteralPath (Join-Path $folder 'languages/index.json') -Encoding UTF8 | ConvertFrom-Json
-$language = $request.language
-if ($language -isnot [string] -or @($index.languages | Where-Object { $_.code -ceq $language }).Count -ne 1) { throw 'Select a language supplied by this signed package.' }
-$variantFolder = Join-Path $folder ('languages/' + $language)
+$powershell = Join-Path $PSHOME 'powershell.exe'
+$runner = if ($request.target.kind -ceq 'file-model' -and (Test-Path -LiteralPath (Join-Path $PSScriptRoot 'Run-FileEngine.ps1'))) { 'Run-FileEngine.ps1' } else { 'Run-Nexus-Gui-Job.ps1' }
+if ($request.languagePack) {
+    . (Join-Path $PSScriptRoot 'Nexus-LanguagePack.ps1')
+    $base = Get-Content -Raw -LiteralPath (Join-Path $folder 'nexus-package.json') -Encoding UTF8 | ConvertFrom-Json
+    $variantFolder = Join-Path $folder 'selected-language'
+    ExpandNexusLanguagePack $request.languagePack $base $variantFolder (Join-Path $PSScriptRoot 'nexus-release-public.xml')
+} elseif ($request.language) {
+    $index = Get-Content -Raw -LiteralPath (Join-Path $folder 'languages/index.json') -Encoding UTF8 | ConvertFrom-Json
+    $language = $request.language
+    if ($language -isnot [string] -or @($index.languages | Where-Object { $_.code -ceq $language }).Count -ne 1) { throw 'Select a language supplied by this signed package.' }
+    $variantFolder = Join-Path $folder ('languages/' + $language)
+} else {
+    & $powershell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $PSScriptRoot $runner) -RequestPath $RequestPath -RequestSha256 $RequestSha256
+    exit $LASTEXITCODE
+}
 $localized = Join-Path $folder 'localized'
 $powershell = Join-Path $PSHOME 'powershell.exe'
 $raw = & $powershell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $PSScriptRoot 'Prepare-Nexus-Language.ps1') -ImagePath $request.imagePath -VariantFolder $variantFolder -OutputFolder $localized
