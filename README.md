@@ -96,14 +96,14 @@ On Arch Linux you can also use the [AUR binary](https://aur.archlinux.org/packag
 ### 🪟 Windows
 
 **Import Media** opens the Nexus Movie Channel importer. Mount the game's
-exFAT volume in Orbit, choose **Import Media**, select a conversion preset,
-and choose your files. On the console, open **Movie Channel → Refresh Movies
-→ HDD Movies**. Compatible MP4s can be copied as-is. High Quality targets
-640×360 widescreen or 640×480 for 4:3. Test playback on your console before
-converting a collection at High Quality.
+exFAT volume in Orbit, choose **Import Media**, and choose your files. On the
+console, open **Movie Channel → Refresh Movies → HDD Movies**.
 
-The Stock Player PSM preset is a picture-only preview for Movie Channel builds
-with exFAT PSM support. Converted clips are silent.
+**Stock Player PSM** is the default. It requires a Movie Channel build with
+exFAT PSM support. Converted clips are silent.
+
+**Standard MP4** and **High Quality MP4** are experimental. Compatible MP4s
+can be copied as-is. High Quality targets 640×360 widescreen or 640×480 for 4:3.
 
 Windows CI builds include the Movie Channel helper. Install FFmpeg and
 FFprobe (for example, `winget install --id Gyan.FFmpeg -e`), make sure

@@ -17,12 +17,12 @@ declare global {
   <p class="mt-2 text-sm">Videos go in the Movies folder on {{root}}.</p>
   <div class="mt-4 flex flex-wrap items-end gap-3">
     <label class="grid gap-1 text-sm">
-      Conversion quality
+      Conversion preset
       <select class="select select-bordered" [value]="quality" [disabled]="busy()"
         (change)="setQuality($any($event.target).value)">
-        <option value="standard">Standard · up to 320×240</option>
-        <option value="high">High Quality · up to 640×480</option>
-        <option value="psm">Stock Player PSM · picture test</option>
+        <option value="psm">Stock Player PSM</option>
+        <option value="standard">Standard MP4 (Experimental) · up to 320×240</option>
+        <option value="high">High Quality MP4 (Experimental) · up to 640×480</option>
       </select>
     </label>
     <button class="btn btn-outline" [disabled]="busy()" (click)="pick()">Choose videos…</button>
@@ -31,7 +31,7 @@ declare global {
     <p class="mt-2 text-sm">Targets 640×360 for widescreen and 640×480 for 4:3.</p>
   }
   @if (quality === 'psm') {
-    <p class="mt-2 text-sm">Requires a Movie Channel build with exFAT PSM support. Converted clips are silent in this preview.</p>
+    <p class="mt-2 text-sm">Requires a Movie Channel build with exFAT PSM support. Converted clips are silent.</p>
   }
   @for (row of rows(); track $index) {
     <div class="mt-3 text-sm"><strong>{{row.name}}</strong>
@@ -48,7 +48,7 @@ declare global {
 </section>`})
 export class VideoImportComponent implements OnDestroy {
   @Input({required:true}) root!:string;
-  quality:VideoQuality='standard';
+  quality:VideoQuality='psm';
   rows=signal<Row[]>([]); busy=signal(false); message=signal('');
   private stopped=false;
   private off=window.orbitVideos.onProgress(p=>this.rows.update(rows=>rows.map(row=>row.token===p.token ?
