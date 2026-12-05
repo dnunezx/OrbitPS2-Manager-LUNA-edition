@@ -39,6 +39,11 @@ try {
         $volume = [NexusUpdate.Ext2]::new($overlay,[NexusUpdate.Engine]::Dashboard,[NexusUpdate.Engine]::DashboardBytes)
         $path = '/bn/nexus/programs/obsolete-engine-fixture'
         $donor = $volume.Find('/bn/nexus/programs/hardware-profile')
+        if ($null -eq $donor) {
+            $releaseVolume = [NexusUpdate.Ext2]::new([NexusUpdate.Overlay]::new($source),[NexusUpdate.Engine]::Dashboard,[NexusUpdate.Engine]::DashboardBytes)
+            $volume.Directory('/bn/nexus/programs',$releaseVolume.Find('/bn/nexus/programs'))
+            $donor = $releaseVolume.Find('/bn/nexus/programs/hardware-profile')
+        }
         $bytes = [Text.Encoding]::UTF8.GetBytes('retired fixture program')
         $null = $volume.Install($path,$donor,$bytes)
         $volume.Finish()
