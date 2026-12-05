@@ -16,7 +16,7 @@ namespace NexusUpdate {
             return path == "/bn/bn" || path == "/bn/modules/player.so" ||
                 path.StartsWith("/bn/script/", StringComparison.Ordinal) ||
                 path.StartsWith("/bn/data/skb/", StringComparison.Ordinal) ||
-                path == "/bn/data/tex/btn_d.tm2" || path == "/bn/data/tex/btn_r.tm2" ||
+                path == "/bn/data/tex/btn_d.tm2" || path == "/bn/data/tex/btn_r.tm2" || path == "/bn/fonts/SGR_SCE.PST" ||
                 path.StartsWith("/bn/im/atok/usr/im/locale/ja/atokserver/help/", StringComparison.Ordinal);
         }
         public static Plan Build(Stream source, LanguageFile[] files) {

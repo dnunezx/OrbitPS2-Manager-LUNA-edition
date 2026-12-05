@@ -32,4 +32,7 @@ if ($result.id -cne $request.id) { throw 'Language job identity differs.' }
 WriteNexusGuiJson (Join-Path $request.folder 'result.json') $result
 if (!$result.ok) { throw $result.error }
 # Preserve exact code and recovery journals. The prepared image can be rebuilt from signed inputs.
-[IO.File]::Delete($prepared.image)
+try { [IO.File]::Delete($prepared.image) } catch {
+    $result | Add-Member -NotePropertyName warning -NotePropertyValue 'Installation verified. The prepared language image remains in the retained job folder.' -Force
+    WriteNexusGuiJson (Join-Path $request.folder 'result.json') $result
+}

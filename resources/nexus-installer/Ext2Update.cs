@@ -70,7 +70,7 @@ namespace NexusUpdate {
                 p == "/bn/nexus/vmc/fixed-cards.cap" ||
                 p.StartsWith("/bn/data/skb/", StringComparison.Ordinal) ||
                 p.StartsWith("/bn/im/atok/usr/im/locale/ja/atokserver/help/", StringComparison.Ordinal) ||
-                p == "/bn/data/tex/btn_d.tm2" || p == "/bn/data/tex/btn_r.tm2";
+                p == "/bn/data/tex/btn_d.tm2" || p == "/bn/data/tex/btn_r.tm2" || p == "/bn/fonts/SGR_SCE.PST";
         }
         internal static bool StatePath(string p) {
             return p.StartsWith("/bn/nexus/appearance/state/", StringComparison.Ordinal) ||
