@@ -1,9 +1,9 @@
-name: Nexus Manager Windows
+name: LUNA Edition Packages
 
 on:
   workflow_dispatch:
   push:
-    branches: [nexus-manager-source]
+    branches: [nexus-manager-source, release-v2.0.0-beta.1]
     paths-ignore: ['**/*.md']
 
 permissions:
@@ -54,6 +54,80 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: nexus-manager-windows-x64
+          path: staged/
+          if-no-files-found: error
+          compression-level: 0
+
+  build-mac-and-linux:
+    name: Build ${{ matrix.platform }} packages
+    if: github.ref_name == 'release-v2.0.0-beta.1'
+    runs-on: ${{ matrix.runner }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - platform: macos
+            runner: macos-latest
+          - platform: linux
+            runner: ubuntu-24.04
+    defaults:
+      run:
+        shell: bash
+    env:
+      CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: |
+            package-lock.json
+            angular/package-lock.json
+      - name: Install Linux packaging tools
+        if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y binutils fakeroot rpm
+      - run: npm ci
+      - run: npm ci --prefix angular
+      - run: npm run build:info
+      - run: npm run build --prefix angular
+      - run: npm run build
+      - name: Package and stage macOS downloads
+        if: runner.os == 'macOS'
+        run: |
+          set -euo pipefail
+          node scripts/fetch-redumper.js --platform=mac --arch=x64
+          node scripts/fetch-redumper.js --platform=mac --arch=arm64
+          npx --no-install electron-builder --mac --x64 --arm64 --publish never \
+            -c.mac.identity=null \
+            '-c.dmg.artifactName=OrbitPS2-Manager-LUNA-Edition-${version}-mac-${arch}.${ext}'
+          version=$(node -p "require('./package.json').version")
+          mkdir staged
+          for arch in x64 arm64; do
+            dmg="build/OrbitPS2-Manager-LUNA-Edition-${version}-mac-${arch}.dmg"
+            hdiutil verify "$dmg"
+            cp "$dmg" staged/
+          done
+          (cd staged && shasum -a 256 *.dmg > SHA256SUMS.txt)
+      - name: Package and stage Linux downloads
+        if: runner.os == 'Linux'
+        run: |
+          set -euo pipefail
+          shopt -s nullglob
+          node scripts/fetch-redumper.js --platform=linux --arch=x64
+          npx --no-install electron-builder --linux --x64 --publish never
+          test -s build/linux-unpacked/resources/redumper/bin/redumper
+          version=$(node -p "require('./package.json').version")
+          mkdir staged
+          for extension in AppImage deb rpm zip; do
+            files=(build/*."$extension")
+            [[ ${#files[@]} == 1 && -s "${files[0]}" ]]
+            cp "${files[0]}" "staged/OrbitPS2-Manager-LUNA-Edition-${version}-linux-x64.${extension}"
+          done
+          (cd staged && sha256sum *.AppImage *.deb *.rpm *.zip > SHA256SUMS.txt)
+      - uses: actions/upload-artifact@v4
+        with:
+          name: nexus-manager-${{ matrix.platform }}
           path: staged/
           if-no-files-found: error
           compression-level: 0
