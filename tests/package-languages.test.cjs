@@ -17,12 +17,17 @@ async function main() {
   const root = path.resolve(evidenceFolder,randomUUID());
   await fs.mkdir(root,{recursive:true});
   const baselineLane = process.env.ORBIT_ENGINE_BASELINE === 'rc7' ? 'rc7' : 'rc8';
-  const baselineFolder = path.resolve(evidenceFolder,'../runtime-update-v01',profile,baselineLane);
-  const images = (await fs.readdir(baselineFolder)).filter(name=>name.endsWith('.img'));
-  assert.equal(images.length,1,'Expected one pinned predecessor image');
+  const inputSpec = JSON.parse(await fs.readFile(path.resolve(evidenceFolder,'../runtime-update-v01',profile,'inputs.json')));
+  const baseline = baselineLane === 'rc7' ? inputSpec.rc7 : pkg.system.file;
+  const expectedBaseline = baselineLane === 'rc7' ? inputSpec.rc7_sha : pkg.system.sha256;
+  const baselineHash = createHash('sha256');
+  const baselineHandle = await fs.open(baseline,'r');
+  try { for await (const block of baselineHandle.createReadStream({autoClose:false})) baselineHash.update(block); }
+  finally { await baselineHandle.close(); }
+  assert.equal(baselineHash.digest('hex'),expectedBaseline,'Installed baseline differs from its receipt');
   const target = {Number:900,Model:'Ordinary-file language model',Serial:'FILE-LANGUAGE',UniqueId:'FILE-LANGUAGE',
     Path:'file-model',Size:160041885696,FreshEligible:true,UpdateEligible:true,kind:'file-model',
-    baseline:path.join(baselineFolder,images[0])};
+    baseline};
   const powershell = path.join(process.env.SystemRoot,'System32/WindowsPowerShell/v1.0/powershell.exe');
   const pinned = ['src/nexus/package-engine.cjs','src/nexus/nexus-package.cjs','src/nexus/nexus-jobs.cjs',
     'resources/nexus-installer/Invoke-Nexus-PackageJob.ps1','resources/nexus-installer/Nexus-EngineEnvelope.ps1'];
@@ -42,7 +47,7 @@ async function main() {
     assert.equal(result.ok,true,JSON.stringify(result));
     const evidence=JSON.parse(await fs.readFile(result.receipt));
     assert.equal(evidence.physical_access,false);
-    results.push({language:'por',baseline:baselineLane,...evidence});
+    results.push({language:'por',baseline:baselineLane,baselineSha256:expectedBaseline,...evidence});
     console.log(`Passed ${profile} Portuguese ${mode}`);
   }
   assert.deepEqual(await fingerprint(),frozen);
