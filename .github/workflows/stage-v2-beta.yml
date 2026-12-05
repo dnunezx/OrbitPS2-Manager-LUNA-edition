@@ -1,0 +1,73 @@
+name: Verify LUNA Edition v2.0.0-beta.1 packages
+
+on:
+  push:
+    branches: [stage-v2.0.0-beta.1]
+    paths: [.github/workflows/stage-v2-beta.yml]
+
+permissions:
+  actions: read
+  contents: read
+
+jobs:
+  stage:
+    runs-on: ubuntu-24.04
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      BUILD_RUN: '47490333455'
+      BUILD_COMMIT: b99160710c08c59a874c44d4d1b6174e0d37442f
+    steps:
+      - name: Check the package build
+        run: |
+          gh run watch "$BUILD_RUN" --exit-status --interval 12
+          gh run view "$BUILD_RUN" --json headSha,status,conclusion |
+            jq -e --arg sha "$BUILD_COMMIT" '.headSha == $sha and .status == "completed" and .conclusion == "success"'
+      - uses: actions/download-artifact@v4
+        with:
+          github-token: ${{ github.token }}
+          run-id: ${{ env.BUILD_RUN }}
+          pattern: nexus-manager-*
+          path: artifacts
+      - name: Verify packages and assemble checksums
+        run: |
+          set -euo pipefail
+          mkdir staged
+          prefix=OrbitPS2-Manager-LUNA-Edition-2.0.0-beta.1
+
+          stage_group() {
+            local directory="artifacts/nexus-manager-$1"
+            shift
+            (
+              cd "$directory"
+              sed -e 's/\r$//' -e 's/ \*/  /' SHA256SUMS.txt > checksums.txt
+              [[ $(wc -l < checksums.txt) -eq $# ]]
+              sha256sum --strict --check checksums.txt
+              for package in "$@"; do
+                test -s "$package"
+                grep -Fqx "$(sha256sum "$package")" checksums.txt
+              done
+            )
+            for package in "$@"; do
+              cp "$directory/$package" staged/
+            done
+          }
+
+          stage_group windows-x64 "$prefix-win-x64-setup.exe" "$prefix-win-x64-portable.zip"
+          stage_group macos "$prefix-mac-arm64.dmg" "$prefix-mac-x64.dmg"
+          stage_group linux "$prefix-linux-x64.AppImage" "$prefix-linux-x64.deb" "$prefix-linux-x64.rpm" "$prefix-linux-x64.zip"
+
+          zipinfo -1 "staged/$prefix-win-x64-portable.zip" > windows-zip.entries
+          grep -Fx 'OrbitPS2 Manager - LUNA Edition.exe' windows-zip.entries
+          grep -Fx 'resources/app.asar' windows-zip.entries
+          grep -Fx 'resources/nexus-installer/Test-NexusRelease.ps1' windows-zip.entries
+          grep -Fx 'resources/nexus-installer/nexus-release-public.xml' windows-zip.entries
+          grep -Fx 'resources/redumper/bin/redumper.exe' windows-zip.entries
+          grep -Fx 'resources/movie-tools/movie-file.exe' windows-zip.entries
+          (cd staged && sha256sum * > SHA256SUMS.txt)
+      - uses: actions/upload-artifact@v4
+        with:
+          name: luna-edition-v2.0.0-beta.1-installers
+          path: staged/
+          if-no-files-found: error
+          compression-level: 0
