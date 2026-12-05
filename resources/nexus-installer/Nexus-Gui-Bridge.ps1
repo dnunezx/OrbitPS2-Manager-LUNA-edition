@@ -25,7 +25,7 @@ function ResolveNexusGuiTarget($Request) {
 function WriteNexusGuiJson([string]$Path,$Value) {
     $temp=$Path+'.tmp'
     [IO.File]::WriteAllText($temp,($Value|ConvertTo-Json -Depth 8 -Compress),[Text.UTF8Encoding]::new($false))
-    if([IO.File]::Exists($Path)){[IO.File]::Replace($temp,$Path,$null)}else{[IO.File]::Move($temp,$Path)}
+    if([IO.File]::Exists($Path)){[IO.File]::Replace($temp,$Path,[NullString]::Value)}else{[IO.File]::Move($temp,$Path)}
 }
 function WriteNexusGuiOutcome($Request,$Status,[string]$Receipt,[string]$ErrorText) {
     if(!$Request){return}

@@ -2,7 +2,7 @@
 import { Component, computed, inject, Injectable, signal } from '@angular/core';
 import { LucideAngularModule } from 'lucide-angular';
 interface Layout { systemBytes: number; reservationBytes: number; gamesBytes: number; }
-interface SelectedImage { image: string; release: string; diskBytes: number; layout: Layout; }
+interface SelectedImage { image: string; release: string; diskBytes: number; layout: Layout; languages?: {code: string; label: string}[]; }
 interface Drive {
   token: string; number: number; model: string; serial: string; bytes: number; layout: string; partitions: number; offline: boolean;
   logicalSectorBytes: number; physicalSectorBytes: number; updateEligible: boolean; freshEligible: boolean;
@@ -18,7 +18,7 @@ declare global {
     nexusManagerAPI?: {
       chooseImage(): Promise<SelectedImage | null>;
       listDrives(): Promise<Drive[]>;
-      startJob(token: string, mode: 'update' | 'fresh', confirmation: string): Promise<JobProgress>;
+      startJob(token: string, mode: 'update' | 'fresh', confirmation: string, language?: string): Promise<JobProgress>;
       onJobProgress(callback: (progress: JobProgress) => void): () => void;
       openLog(id: string): Promise<void>;
     };
@@ -32,6 +32,7 @@ export class NexusManagerState {
   readonly drives = signal<Drive[]>([]);
   readonly token = signal('');
   readonly confirmation = signal('');
+  readonly language = signal('');
   readonly choosing = signal(false);
   readonly listing = signal(false);
   readonly running = signal(false);
@@ -41,7 +42,8 @@ export class NexusManagerState {
   readonly locked = computed(() => this.choosing() || this.listing() || this.running());
   readonly canStart = computed(() => {
     const d = this.drive();
-    return !!d && !this.locked() && this.eligible(d) && (this.mode() === 'update' || this.confirmation().trim().toUpperCase() === ('FORMAT ' + d.serial).toUpperCase());
+    const languages = this.selected()?.languages;
+    return !!d && (!languages?.length || languages.some(item => item.code === this.language())) && !this.locked() && this.eligible(d) && (this.mode() === 'update' || this.confirmation().trim().toUpperCase() === ('FORMAT ' + d.serial).toUpperCase());
   });
   readonly storage = computed(() => {
     const image = this.selected(); if (!image) return null;
@@ -65,6 +67,7 @@ export class NexusManagerState {
     this.selected.set(null); this.drives.set([]); this.token.set(''); this.progress.set(null); this.error.set(''); this.choosing.set(true);
     try {
       this.selected.set(await this.api.chooseImage());
+      this.language.set('');
       this.choosing.set(false);
       if (this.selected()) await this.refreshDrives();
     } catch (error) { this.error.set(this.message(error)); }
@@ -94,7 +97,7 @@ export class NexusManagerState {
     const unsubscribe = this.api.onJobProgress(update => this.progress.set(update));
     try {
       window.libraryAPI?.setLoadingState(true);
-      this.progress.set(await this.api.startJob(this.token(), this.mode(), this.confirmation()));
+      this.progress.set(await this.api.startJob(this.token(), this.mode(), this.confirmation(), this.language() || undefined));
     } catch (error) { this.error.set(this.message(error)); }
     finally { unsubscribe(); window.libraryAPI?.setLoadingState(false); this.running.set(false); }
     if (this.progress()?.ok) await this.refreshDrives();

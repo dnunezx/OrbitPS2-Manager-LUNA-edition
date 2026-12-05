@@ -64,7 +64,7 @@ export function registerNexusIpc() {
       if (choice.canceled) return null;
       const pkg = await verifyPackage(choice.filePaths[0], resources);
       selections.set(event.sender, { image: pkg.system.file, manifestSha256: pkg.manifestSha256 });
-      return { image: pkg.system.file, release: pkg.release, diskBytes: pkg.fresh.diskBytes, layout: layout(pkg) };
+      return { image: pkg.system.file, release: pkg.release, diskBytes: pkg.fresh.diskBytes, layout: layout(pkg), languages: pkg.languages };
     });
   });
 
@@ -76,7 +76,7 @@ export function registerNexusIpc() {
     });
   });
 
-  ipcMain.handle("nexus-manager:start-job", (event, token, mode, confirmation) => {
+  ipcMain.handle("nexus-manager:start-job", (event, token, mode, confirmation, language) => {
     requireWindow(event);
     return runExclusive(async () => {
       diskJob = true;
@@ -84,7 +84,7 @@ export function registerNexusIpc() {
         const pkg = await currentPackage(event.sender);
         return await jobs.start(pkg, token, mode, confirmation, (update: unknown) => {
           if (!event.sender.isDestroyed()) event.sender.send("nexus-manager:job-progress", update);
-        });
+        }, language);
       } finally {
         diskJob = false;
       }

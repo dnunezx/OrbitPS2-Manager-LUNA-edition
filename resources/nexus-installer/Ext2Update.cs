@@ -67,7 +67,10 @@ namespace NexusUpdate {
                 MovieFiles.Contains(p) || DesktopFiles.Contains(p) || p == "/bn/nexus/emelfm.copyright" ||
                 p == "/bn/nexus/library/worker" || p == "/bn/data/tex/psbblogo.tm2" ||
                 p == "/bn/nexus/library/ps1/capabilities" || p == "/bn/nexus/vmc/nexus-vmc-worker" ||
-                p == "/bn/nexus/vmc/fixed-cards.cap";
+                p == "/bn/nexus/vmc/fixed-cards.cap" ||
+                p.StartsWith("/bn/data/skb/", StringComparison.Ordinal) ||
+                p.StartsWith("/bn/im/atok/usr/im/locale/ja/atokserver/help/", StringComparison.Ordinal) ||
+                p == "/bn/data/tex/btn_d.tm2" || p == "/bn/data/tex/btn_r.tm2";
         }
         internal static bool StatePath(string p) {
             return p.StartsWith("/bn/nexus/appearance/state/", StringComparison.Ordinal) ||

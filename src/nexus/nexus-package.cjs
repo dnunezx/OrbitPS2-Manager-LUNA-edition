@@ -4,6 +4,7 @@ const path = require('node:path');
 const { createHash } = require('node:crypto');
 const execFile = require('node:util').promisify(require('node:child_process').execFile);
 
+const {readEnginePackage} = require('./package-engine.cjs');
 const manifestName = 'nexus-package.json';
 const testedDiskBytes = 160041885696;
 const systemBytes = 7 * 1024 ** 3;
@@ -58,6 +59,8 @@ async function readPackage(selectedImage,resources=path.join(process.resourcesPa
   }
   const folder = await fs.realpath(path.dirname(selectedImage));
   if (folder.startsWith('\\\\')) throw new Error('Select a Nexus image on a local drive.');
+  const enginePackage = await readEnginePackage(selectedImage, resources);
+  if (enginePackage) return enginePackage;
   const manifest = path.join(folder, manifestName);
   const stat = await fs.lstat(manifest).catch((error) => {
     if (error.code === 'ENOENT') throw new Error('The selected image needs nexus-package.json beside it.');
@@ -95,12 +98,44 @@ async function readPackage(selectedImage,resources=path.join(process.resourcesPa
     compatibility = JSON.parse(stdout.trim());
     if (compatibility.fresh && compatibility.update) throw new Error([...(new Set(Object.values(compatibility)))].join(' '));
   }
-  return { release: doc.release, system, fresh, manifest, manifestSha256, compatibility };
+  return { release: doc.release, system, fresh, manifest, manifestSha256, compatibility, languages: undefined };
 }
 
 async function verifyPackage(selectedImage,resources) {
   const pkg = await readPackage(selectedImage,resources);
-  await Promise.all([verifyHash(pkg.system.file, pkg.system.sha256), verifyHash(pkg.fresh.file, pkg.fresh.sha256)]);
+  if (pkg.engineFiles) {
+    for (const file of pkg.engineFiles) await verifyHash(file.file, file.sha256);
+  } else {
+    if (pkg.engineFiles) {
+    for (const file of pkg.engineFiles) await verifyHash(file.file, file.sha256);
+  } else {
+    if (pkg.engineFiles) {
+    for (const file of pkg.engineFiles) await verifyHash(file.file, file.sha256);
+  } else {
+    if (pkg.engineFiles) {
+    for (const file of pkg.engineFiles) await verifyHash(file.file, file.sha256);
+  } else {
+    if (pkg.engineFiles) {
+    for (const file of pkg.engineFiles) await verifyHash(file.file, file.sha256);
+  } else {
+    if (pkg.engineFiles) {
+    for (const file of pkg.engineFiles) await verifyHash(file.file, file.sha256);
+  } else {
+    if (pkg.engineFiles) {
+    for (const file of pkg.engineFiles) await verifyHash(file.file, file.sha256);
+  } else {
+    if (pkg.engineFiles) {
+    for (const file of pkg.engineFiles) await verifyHash(file.file, file.sha256);
+  } else {
+    await Promise.all([verifyHash(pkg.system.file, pkg.system.sha256), verifyHash(pkg.fresh.file, pkg.fresh.sha256)]);
+  }
+  }
+  }
+  }
+  }
+  }
+  }
+  }
   return pkg;
 }
 

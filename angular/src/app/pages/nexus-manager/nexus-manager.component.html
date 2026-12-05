@@ -37,6 +37,13 @@
             <label class="flex cursor-pointer items-start gap-3"><input type="radio" name="nexus-mode" class="radio radio-primary mt-1" [checked]="state.mode() === 'update'" (change)="state.changeMode('update')" /><span><strong>Update only</strong><span class="mt-1 block text-sm text-base-content/70">Keep your games, saves, settings and library.</span></span></label>
             <label class="flex cursor-pointer items-start gap-3"><input type="radio" name="nexus-mode" class="radio radio-primary mt-1" [checked]="state.mode() === 'fresh'" (change)="state.changeMode('fresh')" /><span><strong>Format drive and install fresh</strong><span class="mt-1 block text-sm text-base-content/70">Erase the selected drive and create a clean Nexus installation.</span></span></label>
           </fieldset>
+          @if (state.selected()?.languages; as languages) {
+            <label for="nexus-language" class="mt-5 block text-sm font-semibold">Dashboard language</label>
+            <select id="nexus-language" class="select mt-2 w-full" [value]="state.language()" [disabled]="state.locked()" (change)="state.language.set($any($event.target).value)">
+              <option value="">Choose dashboard language…</option>
+              @for (language of languages; track language.code) {<option [value]="language.code">{{ language.label }}</option>}
+            </select>
+          }
           <div class="mt-5 flex items-center justify-between gap-3"><label for="nexus-drive" class="text-sm font-semibold">Target HDD</label><button type="button" class="btn btn-ghost btn-sm" [disabled]="state.locked()" (click)="state.refreshDrives()">{{ state.listing() ? 'Checking drives…' : 'Refresh drives' }}</button></div>
           <select id="nexus-drive" class="select mt-2 w-full" [value]="state.token()" [disabled]="state.locked()" (change)="state.pick($any($event.target).value)">
             <option value="">Select your HDD…</option>
