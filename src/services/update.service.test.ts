@@ -4,7 +4,8 @@ import { checkForUpdates as checkConfiguredUpdates, checkRepositoryForUpdates, i
 import PackageInfo from "../../package.json";
 
 const repository = "dnunezx/OrbitPS2-Manager-LUNA-edition";
-const CURRENT = PackageInfo.version;
+const CURRENT = "1.3.1";
+const NEXT = "1.3.2";
 const checkForUpdates = () => checkRepositoryForUpdates(repository, CURRENT);
 
 test("the LUNA fork keeps automatic update checks disabled", async () => {
@@ -16,15 +17,6 @@ test("the LUNA fork keeps automatic update checks disabled", async () => {
     globalThis.fetch = original;
   }
 });
-
-/** A version strictly newer than CURRENT, for "update available" fixtures. */
-function nextVersion(version: string): string {
-  const parts = version.split(".").map(Number);
-  parts[parts.length - 1] += 1;
-  return parts.join(".");
-}
-
-const NEXT = nextVersion(CURRENT);
 
 function release(tag: string, extra: { draft?: boolean; name?: string } = {}) {
   return {
