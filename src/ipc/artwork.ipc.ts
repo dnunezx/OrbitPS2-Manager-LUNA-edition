@@ -6,6 +6,7 @@ import {
   importCustomPsbbnArt,
   listAvailableArt,
 } from "../services/artwork.service";
+import type { PsbbnArtSize } from "../shared/artwork-options";
 
 export function registerArtworkIpc(): void {
   ipcMain.handle(
@@ -19,6 +20,7 @@ export function registerArtworkIpc(): void {
       artTypes?: string[],
       saveAsByType?: Record<string, string>,
       wideSlotFallback?: boolean,
+      psbbnSize?: PsbbnArtSize,
     ) => {
       return downloadArtByGameId(
         dirPath,
@@ -31,6 +33,7 @@ export function registerArtworkIpc(): void {
         undefined,
         saveAsByType,
         wideSlotFallback,
+        psbbnSize,
       );
     },
   );

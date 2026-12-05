@@ -271,7 +271,7 @@ async function importDisc(source, root, title, entry, art = false) {
     });
     await test('LUNA artwork uses serial convention and preserves existing art', async () => {
       const r = await importPs1Game(cue, drive, true, 'SLUS_123.45', 'Serial'); assert(r.success, r.message);
-      const args = artworkCalls.at(-1); assert.equal(args[3], 'SLUS_123.45'); assert.deepEqual(args[4], ['COV', 'PSBBN']); assert.equal(args[5], true);
+      const args = artworkCalls.at(-1); assert.equal(args[3], 'SLUS_123.45'); assert.deepEqual(args[4], ['COV', 'PSBBN', 'SCROLL']); assert.equal(args[5], true);
     });
     await test('PSXCore status checks drive firmware and ignores legacy memory-card bootstrap settings', async () => {
       const before = (await fs.readdir(path.join(drive, 'POPS'))).sort();

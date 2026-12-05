@@ -11,6 +11,7 @@ import {
   deleteTempRipFile,
 } from "../services/optical-drive.service";
 import { ripOpticalCd } from "../services/redumper.service";
+import type { ImportArtwork } from "../shared/artwork-options";
 
 export function registerImportIpc(): void {
   ipcMain.handle("inspect-ps1-source", async (_event, file: string) => {
@@ -29,7 +30,7 @@ export function registerImportIpc(): void {
       oplRoot: string,
       gameId: string | undefined,
       gameName: string | undefined,
-      downloadArtwork: boolean
+      downloadArtwork: ImportArtwork
     ) => {
       return importPs2CdGame(
         cueFilePath,
@@ -50,7 +51,7 @@ export function registerImportIpc(): void {
       event,
       cueFilePath: string,
       oplRoot: string,
-      downloadArtwork: boolean,
+      downloadArtwork: ImportArtwork,
       gameId?: string,
       gameName?: string,
       archiveEntry?: string

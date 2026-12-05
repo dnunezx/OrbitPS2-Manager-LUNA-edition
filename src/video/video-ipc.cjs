@@ -50,7 +50,7 @@ function registerVideoIpc() {
       const volumeId=await checkedVolume(activeTools,root,controller.signal);
       const picked=await dialog.showOpenDialog(BrowserWindow.fromWebContents(event.sender),{
         title:'Import Videos',properties:['openFile','multiSelections'],
-        filters:[{name:'Video files',extensions:['mp4','m4v','mov','mkv','webm','avi','mpg','mpeg','ts','mts','m2ts','wmv','flv','3gp','ogv','vob']},{name:'All files',extensions:['*']}]});
+        filters:[{name:'Video files',extensions:['mp4','m4v','mov','mkv','webm','avi','mpg','mpeg','ts','mts','m2ts','wmv','flv','3gp','ogv','vob',...(quality==='psm'?['psm']:[])]},{name:'All files',extensions:['*']}]});
       if (picked.canceled) return null;
       state.rows.clear();
       const rows=[];

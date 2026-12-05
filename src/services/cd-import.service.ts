@@ -9,6 +9,7 @@ import { downloadArtByGameId } from "./artwork.service";
 import { fillGameMetadata } from "./game-metadata.service";
 import { sanitizeGameFilename } from "../utils/sanitize";
 import { createLogger, formatBytes } from "../logger";
+import { DEFAULT_IMPORT_ARTWORK_TYPES, type ImportArtwork } from "../shared/artwork-options";
 
 const log = createLogger("cd-import");
 
@@ -56,7 +57,7 @@ async function binToIso(
   // MODE1/2048 is already a cooked ISO — fast path
   if (offset === 0 && trackType.toUpperCase().startsWith("MODE1/2048")) {
     log.verbose("BIN→ISO: MODE1/2048 already cooked — copying as-is");
-    await fs.copyFile(binPath, isoPath);
+    await fs.copyFile(binPath, isoPath, constants.COPYFILE_EXCL);
     if (onProgress) onProgress(100);
     return;
   }
@@ -71,8 +72,10 @@ async function binToIso(
   }
 
   const inHandle = await fs.open(binPath, "r");
-  const outHandle = await fs.open(isoPath, "w");
-
+  const outHandle = await fs.open(isoPath, "wx").catch(async (error) => {
+    await inHandle.close();
+    throw error;
+  });
   try {
     const readBuffer = Buffer.alloc(COPY_BUFFER_BYTES);
     const sectorsPerChunk = Math.floor(COPY_BUFFER_BYTES / RAW_SECTOR_SIZE);
@@ -119,8 +122,7 @@ async function binToIso(
       }
     }
   } finally {
-    await inHandle.close();
-    await outHandle.close();
+    await Promise.all([inHandle.close(), outHandle.close()]);
   }
 }
 
@@ -129,7 +131,7 @@ export async function importPs2CdGame(
   oplRoot: string,
   overrideGameId: string | undefined,
   overrideGameName: string | undefined,
-  downloadArtwork: boolean,
+  downloadArtwork: ImportArtwork,
   onProgress?: (percent: number, stage: string) => void
 ): Promise<ImportPs2CdResult> {
   let tempDir: string | null = null;
@@ -213,8 +215,10 @@ export async function importPs2CdGame(
       return { success: false, message: "The game ID contains characters that cannot be used in a filename." };
     }
     const safeName = sanitizeGameFilename(gameName);
-    const isoFilename = `${gameId}.${safeName}.iso`;
+    const isoFilename = `${safeName}.iso`;
     const isoPath = path.join(cdDir, isoFilename);
+    await assertAbsent(isoPath);
+    await assertAbsent(path.join(cdDir, `${gameId}.${safeName}.iso`));
 
     if (trackType) {
       onProgress?.(30, "Converting BIN to ISO");
@@ -224,7 +228,6 @@ export async function importPs2CdGame(
       });
     } else {
       onProgress?.(30, "Copying ISO to CD");
-      await assertAbsent(isoPath);
       await fs.copyFile(dataPath, isoPath, constants.COPYFILE_EXCL);
       onProgress?.(90, "ISO copied");
     }
@@ -241,16 +244,18 @@ export async function importPs2CdGame(
     }
 
     // Step 5: Artwork
-    if (downloadArtwork) {
+    const artworkOptions = typeof downloadArtwork === "object" ? downloadArtwork : undefined;
+    if (artworkOptions ? artworkOptions.types.length > 0 : downloadArtwork) {
       if (onProgress) onProgress(95, "Downloading artwork");
       try {
-        await downloadArtByGameId(artDir, gameId, "PS2");
+        await downloadArtByGameId(
+          artDir, gameId, "PS2", undefined, artworkOptions?.types ?? DEFAULT_IMPORT_ARTWORK_TYPES.PS2,
+          undefined, undefined, undefined, artworkOptions?.psbbnSize,
+        );
       } catch {
         // non-critical
       }
-    }
-
-    if (!downloadArtwork) {
+    } else {
       const metadata = await fillGameMetadata(oplRoot, [gameId], "PS2");
       for (const result of metadata) if (!result.success) log.warn(`Game metadata: ${result.message}`);
     }

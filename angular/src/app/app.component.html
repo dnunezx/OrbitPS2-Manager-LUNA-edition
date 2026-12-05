@@ -44,8 +44,8 @@
       <div class="brand flex items-center gap-3 px-5 pt-5 pb-4">
         <img src="icon.svg" alt="" class="h-9 w-9 drop-shadow-[0_0_8px_color-mix(in_oklch,var(--color-primary)_55%,transparent)]" />
         <div class="leading-tight">
-          <div class="font-display text-lg font-semibold tracking-wide">LUNA</div>
-          <div class="text-[0.62rem] uppercase tracking-[0.25em] text-base-content/40">Loader</div>
+          <div class="font-display text-lg font-semibold tracking-wide">Nexus Manager</div>
+          <div class="text-[0.62rem] uppercase tracking-[0.25em] text-base-content/55">Luna Loader</div>
         </div>
       </div>
       <div class="accent-line mx-4 h-px"></div>
@@ -109,7 +109,7 @@
         @if (nexusAvailable) {
           <a routerLink="/nexus-manager" routerLinkActive="active" class="nav-item">
             <i-lucide name="hard-drive-download" size="19"></i-lucide>
-            <span>Nexus Manager</span>
+            <span>Install or Update Nexus</span>
           </a>
         }
 
@@ -211,7 +211,7 @@
       <span class="font-mono">{{ this._libraryService.librarySizeGb$ | async }} GB</span>
       <span class="opacity-40">·</span>
       }
-      <span class="font-display tracking-wider text-base-content/35">OrbitPS2 Manager - LUNA Edition {{ versionLabel }}</span>
+      <span class="font-display tracking-wider text-base-content/35">Nexus Manager {{ versionLabel }}</span>
     </div>
   </footer>
 </div>

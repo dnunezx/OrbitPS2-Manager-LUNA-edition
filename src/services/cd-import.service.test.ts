@@ -65,7 +65,7 @@ test("PS2 CD import detects an ISO and copies the bytes into CD without replacin
 
   const stages: string[] = [];
   const imported = await importPs2CdGame(sourcePath, library, undefined, undefined, false, (_, stage) => stages.push(stage));
-  const destination = path.join(library, "CD", gameId + ".Test disc.iso");
+  const destination = path.join(library, "CD", "Test disc.iso");
   assert.equal(imported.success, true, imported.message);
   assert.equal(imported.gameId, gameId);
   assert.equal(imported.isoPath, destination);
@@ -90,9 +90,13 @@ test("PS2 CD import still converts a raw BIN referenced by a CUE", async t => {
   await fs.writeFile(sourcePath, 'FILE "Raw disc.bin" BINARY\n  TRACK 01 MODE1/2352\n    INDEX 01 00:00:00\n');
 
   const imported = await importPs2CdGame(sourcePath, library, gameId, "Raw disc", false);
-  const destination = path.join(library, "CD", gameId + ".Raw disc.iso");
+  const destination = path.join(library, "CD", "Raw disc.iso");
   assert.equal(imported.success, true, imported.message);
   assert.equal(imported.isoPath, destination);
   assert.deepEqual(await fs.readFile(destination), data);
   assert.deepEqual(await fs.readFile(path.join(root, "Raw disc.bin")), sector);
+  const retry = await importPs2CdGame(sourcePath, library, "SLES_999.98", "Raw disc", false);
+  assert.equal(retry.success, false);
+  assert.match(retry.message ?? "", /already exists/i);
+  assert.deepEqual(await fs.readFile(destination), data);
 });

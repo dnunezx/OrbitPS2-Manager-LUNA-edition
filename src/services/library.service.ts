@@ -1,4 +1,5 @@
 // Copyright (c) 2026 dnunezx — original LUNA Edition changes.
+import { constants } from "fs";
 import { dialog } from "electron";
 import { spawn } from "child_process";
 import * as fs from "fs/promises";
@@ -7,6 +8,7 @@ import { listLunaArtFiles } from "../utils/art-folder";
 import { createLogger, formatBytes } from "../logger";
 import { isDirectoryEntry } from "../utils/fs-entry";
 import { parseArtworkBaseName } from "../utils/artwork-name";
+import { sanitizeGameFilename } from "../utils/sanitize";
 import { tryDeterminePs1GameIdFromHex } from "./game-id-resolver.service";
 
 const log = createLogger("library");
@@ -464,7 +466,6 @@ export async function renameGamefile(
   gameName: string,
   nameOnly: boolean = false
 ) {
-  const { sanitizeGameFilename } = await import("../utils/sanitize");
   const ext = path.extname(dirpath);
   const parentDir = path.dirname(dirpath);
   const safeName = sanitizeGameFilename(gameName);
@@ -616,20 +617,25 @@ export async function moveFile(
     copiedMB: number;
     totalMB: number;
     elapsed: number;
-  }) => void
+  }) => void,
+  gameName?: string,
 ) {
   log.info(`Moving file: ${sourcePath} → ${destPath}`);
 
   let targetPath = destPath;
 
-  try {
-    const destStats = await fs.stat(destPath);
-    if (destStats.isDirectory()) {
-      targetPath = path.join(destPath, path.basename(sourcePath));
-    }
-  } catch (statErr: any) {
-    if (statErr?.code !== "ENOENT") {
-      return { success: false, message: statErr?.message || String(statErr) };
+  if (gameName !== undefined) {
+    targetPath = path.join(destPath, sanitizeGameFilename(gameName) + path.extname(sourcePath));
+  } else {
+    try {
+      const destStats = await fs.stat(destPath);
+      if (destStats.isDirectory()) {
+        targetPath = path.join(destPath, path.basename(sourcePath));
+      }
+    } catch (statErr: any) {
+      if (statErr?.code !== "ENOENT") {
+        return { success: false, message: statErr?.message || String(statErr) };
+      }
     }
   }
 
@@ -674,7 +680,9 @@ export async function moveFile(
           elapsed: 0,
         });
 
-        if (process.platform === "win32") {
+        // Robocopy keeps the source basename. Use the native copy path when
+        // importing directly to a different filename.
+        if (process.platform === "win32" && path.basename(sourcePath) === path.basename(targetPath)) {
           await copyFileWithWindowsProgress(
             sourcePath,
             targetPath,
@@ -707,7 +715,7 @@ export async function moveFile(
                 }, 500)
               : undefined;
           try {
-            await fs.copyFile(sourcePath, targetPath);
+            await fs.copyFile(sourcePath, targetPath, constants.COPYFILE_EXCL);
           } finally {
             if (poll) clearInterval(poll);
           }

@@ -137,6 +137,7 @@ declare interface Window {
       artTypes?: string[],
       saveAsByType?: Record<string, string>,
       wideSlotFallback?: boolean,
+      psbbnSize?: import('../../../src/shared/artwork-options').PsbbnArtSize,
     ) => Promise<any>;
 
     /** Check which of the given filenames exist in the art directory. */
@@ -199,7 +200,7 @@ declare interface Window {
     importPs1Game: (
       cueFilePath: string,
       oplRoot: string,
-      downloadArtwork: boolean,
+      downloadArtwork: import('../../../src/shared/artwork-options').ImportArtwork,
       gameId?: string,
       gameName?: string,
       archiveEntry?: string,
@@ -223,7 +224,7 @@ declare interface Window {
       oplRoot: string,
       gameId: string | undefined,
       gameName: string | undefined,
-      downloadArtwork: boolean,
+      downloadArtwork: import('../../../src/shared/artwork-options').ImportArtwork,
     ) => Promise<any>;
 
     /** Listen for PS2 CD import progress events. */
@@ -462,7 +463,7 @@ declare interface Window {
     }>;
 
     /** Move a file from source to destination. */
-    moveFile: (sourcePath: string, destPath: string) => Promise<any>;
+    moveFile: (sourcePath: string, destPath: string, gameName?: string) => Promise<any>;
 
     /** Listen for file move progress events. */
     onMoveFileProgress: (

@@ -3,7 +3,10 @@ import { test } from "node:test";
 import fs from "fs/promises";
 import os from "os";
 import path from "path";
+import { deflateSync } from "node:zlib";
 import { downloadArtByGameId, withLunaArt } from "./artwork.service";
+import { findPs1DiscScanUrl, ps1CataloguePages } from "./disc-artwork.service";
+import { crc32 } from "../utils/crc32";
 
 async function withTempDir(run: (dir: string) => Promise<void>): Promise<void> {
   const dir = await fs.mkdtemp(path.join(os.tmpdir(), "orbit-art-"));
@@ -13,6 +16,79 @@ async function withTempDir(run: (dir: string) => Promise<void>): Promise<void> {
     await fs.rm(dir, { recursive: true, force: true });
   }
 }
+
+function indexedDiscIcon(size: number): Buffer {
+  function chunk(type: string, data: Buffer): Buffer {
+    const length = Buffer.alloc(4);
+    length.writeUInt32BE(data.length);
+    const payload = Buffer.concat([Buffer.from(type), data]);
+    const checksum = Buffer.alloc(4);
+    checksum.writeUInt32BE(crc32(payload.toString("latin1")));
+    return Buffer.concat([length, payload, checksum]);
+  }
+
+  const header = Buffer.alloc(13);
+  header.writeUInt32BE(size);
+  header.writeUInt32BE(size, 4);
+  header[8] = 8;
+  header[9] = 3;
+  return Buffer.concat([
+    Buffer.from("89504e470d0a1a0a", "hex"),
+    chunk("IHDR", header),
+    chunk("PLTE", Buffer.alloc(3)),
+    chunk("IDAT", deflateSync(Buffer.alloc(size * (size + 1)))),
+    chunk("IEND", Buffer.alloc(0)),
+  ]);
+}
+
+test("PS2 ICO uses the native 128×128 scan with the existing OPL filename", async () => {
+  await withTempDir(async (dir) => {
+    const icon = indexedDiscIcon(128);
+    const urls: string[] = [];
+    const result = await downloadArtByGameId(dir, "SCUS_973.28", "PS2", undefined, ["ICO"], async (url) => {
+      urls.push(url);
+      return icon;
+    });
+
+    assert.equal(result.success, true);
+    assert.equal(urls.length, 1);
+    assert.match(urls[0], /archive\.org\/.*128x128%20named%2FSCUS_973\.28_ICO\.png$/);
+    assert.deepEqual(await fs.readFile(path.join(dir, "SCUS_973.28_ICO.png")), icon);
+  });
+});
+
+test("PS2 ICO falls back to the standard database when native scans are missing or too small", async () => {
+  await withTempDir(async (dir) => {
+    const urls: string[] = [];
+    const original = indexedDiscIcon(64);
+    const result = await downloadArtByGameId(dir, "SLES_516.23", "PS2", undefined, ["ICO"], async (url) => {
+      urls.push(url);
+      if (url.includes("%2BRegion%20Update.zip")) return original;
+      if (url.startsWith("https://archive.org/")) throw new Error("Disc scan missing");
+      return original;
+    });
+
+    assert.equal(result.success, true);
+    assert.equal(urls.length, 3);
+    assert.match(urls[0], /%2BRegion%20Update\.zip/);
+    assert.match(result.data[0].url, /^https:\/\/raw\.githubusercontent\.com\//);
+  });
+});
+
+test("PS1 disc scans use the requested serial within a multi-disc game's page", () => {
+  const catalogue = `<tr><td><a href="games/U/F/SCUS-94163.html">INFO</a></td>
+    <td class="col2">SCUS-94163<br>SCUS-94164<br>SCUS-94165</td><td>Final Fantasy VII</td></tr>`;
+  assert.equal(ps1CataloguePages(catalogue).get("SCUS-94164"), "https://psxdatacenter.com/games/U/F/SCUS-94163.html");
+
+  const page = `<a href="../../../images/hires/U/F/SCUS-94163/SCUS-94163-D-ALL.html">Disc 1</a>
+    <a href="../../../images/hires/U/F/SCUS-94163/SCUS-94163-D-GH.html">Greatest Hits disc 1</a>
+    <a href="../../../images/hires/U/F/SCUS-94163/SCUS-94164-D-GH.html">Greatest Hits disc 2</a>
+    <a href="../../../images/hires/U/F/SCUS-94163/SCUS-94164-D-ALL.html">Disc 2</a>
+    <a href="https://example.test/images/hires/U/F/SCUS-94163/SCUS-94165-D-ALL.html">Off-site link</a>`;
+  assert.equal(findPs1DiscScanUrl(page, "SCUS-94164"), "https://psxdatacenter.com/images/hires/U/F/SCUS-94163/SCUS-94164-D-ALL.jpg");
+  assert.equal(findPs1DiscScanUrl(page, "SCUS-94163"), "https://psxdatacenter.com/images/hires/U/F/SCUS-94163/SCUS-94163-D-GH.jpg");
+  assert.equal(findPs1DiscScanUrl(page, "SCUS-94165"), undefined);
+});
 
 test("PS1 LUNA jackets use ART/PSBBN/<serial>.png independently of the VCD filename", async () => {
   await withTempDir(async (dir) => {

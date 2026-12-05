@@ -81,10 +81,10 @@ export function registerLibraryIpc(): void {
 
   ipcMain.handle(
     "move-file",
-    async (event, sourcePath: string, destPath: string) => {
+    async (event, sourcePath: string, destPath: string, gameName?: string) => {
       return moveFile(sourcePath, destPath, (progress) => {
         event.sender.send("move-file-progress", progress);
-      });
+      }, gameName);
     }
   );
 }

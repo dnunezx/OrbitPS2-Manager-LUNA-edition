@@ -5,6 +5,7 @@ import { LogsService } from './logs.service';
 import { LibraryService } from './library.service';
 import { ConfirmDialogService } from './confirm-dialog.service';
 import { artFileForType } from '@shared/constants/artwork-presets';
+import { DEFAULT_IMPORT_ARTWORK_TYPES, type ImportArtwork } from '../../../../../src/shared/artwork-options';
 
 /** A single line of progress shown in a job's live log. */
 export type JobLogType = 'info' | 'step' | 'success' | 'error';
@@ -40,7 +41,7 @@ export interface ImportJob {
   filePath: string;
   gameId: string;
   gameName: string;
-  downloadArtwork: boolean;
+  downloadArtwork: ImportArtwork;
   archiveEntry?: string;
   /** Artwork only: which art database to pull from (defaults to PS2). */
   system?: 'PS1' | 'PS2';
@@ -61,7 +62,7 @@ export interface ImportJob {
    */
   deleteOriginal?: boolean;
   /**
-   * PS2 DVD only: use OPL's "new" naming convention — rename to just
+   * Standalone rename only: use OPL's "new" naming convention — rename to just
    * "<Title>.iso" without the GAMEID. prefix (OPL reads the ID from
    * SYSTEM.CNF).
    */
@@ -677,6 +678,7 @@ export class JobsService {
       const moveResult: any = await window.libraryAPI.moveFile(
         job.filePath,
         destinationDir,
+        job.gameName,
       );
       if (!moveResult?.success) {
         return {
@@ -685,32 +687,18 @@ export class JobsService {
         };
       }
 
-      const movedPath =
-        moveResult.newPath ||
-        `${destinationDir}${sep}${job.filePath.split(/[\\/]/).pop()}`;
-
-      this.patchJob(job.id, { stage: 'Renaming…' });
-      // In "new OPL convention" mode the rename drops the GAMEID. prefix so
-      // the file is just "<Title>.iso". OPL reads the ID from SYSTEM.CNF.
-      const renameResult: any = await window.libraryAPI.renameGamefile(
-        movedPath,
-        job.gameId,
-        job.gameName,
-        !!job.keepOriginalName,
-      );
-      if (!renameResult?.success) {
-        return {
-          success: false,
-          message: renameResult?.message || 'Failed to rename game file.',
-        };
-      }
-
-      if (job.downloadArtwork) {
+      const artworkOptions = typeof job.downloadArtwork === 'object' ? job.downloadArtwork : undefined;
+      if (artworkOptions ? artworkOptions.types.length > 0 : job.downloadArtwork) {
         this.patchJob(job.id, { stage: 'Fetching artwork…', percent: 100 });
         await window.libraryAPI.downloadArtByGameId(
           `${dirPath}/ART`,
           job.gameId,
           'PS2',
+          undefined,
+          artworkOptions?.types ?? DEFAULT_IMPORT_ARTWORK_TYPES.PS2,
+          undefined,
+          undefined,
+          artworkOptions?.psbbnSize,
         );
       } else {
         const metadata = await window.libraryAPI.fillGameMetadata(dirPath, [job.gameId], 'PS2');

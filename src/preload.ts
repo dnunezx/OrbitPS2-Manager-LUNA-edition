@@ -1,5 +1,6 @@
 // Copyright (c) 2026 dnunezx — original LUNA Edition changes.
 import { contextBridge, ipcRenderer } from "electron";
+import type { ImportArtwork, PsbbnArtSize } from "./shared/artwork-options";
 
 function buildLibraryAPI() {
   return {
@@ -40,7 +41,8 @@ function buildLibraryAPI() {
       saveAsName?: string,
       artTypes?: string[],
       saveAsByType?: Record<string, string>,
-      wideSlotFallback?: boolean
+      wideSlotFallback?: boolean,
+      psbbnSize?: PsbbnArtSize,
     ) =>
       ipcRenderer.invoke(
         "download-art-by-gameid",
@@ -50,7 +52,8 @@ function buildLibraryAPI() {
         saveAsName,
         artTypes,
         saveAsByType,
-        wideSlotFallback
+        wideSlotFallback,
+        psbbnSize,
       ),
     checkArtFilesExist: (artDir: string, filenames: string[]) =>
       ipcRenderer.invoke("check-art-files-exist", artDir, filenames),
@@ -172,7 +175,7 @@ function buildLibraryAPI() {
     importPs1Game: (
       cueFilePath: string,
       oplRoot: string,
-      downloadArtwork: boolean,
+      downloadArtwork: ImportArtwork,
       gameId?: string,
       gameName?: string,
       archiveEntry?: string
@@ -201,7 +204,7 @@ function buildLibraryAPI() {
       oplRoot: string,
       gameId: string | undefined,
       gameName: string | undefined,
-      downloadArtwork: boolean
+      downloadArtwork: ImportArtwork
     ) =>
       ipcRenderer.invoke(
         "import-ps2-cd-game",
@@ -356,8 +359,8 @@ function buildLibraryAPI() {
     removeAllVcdToBinProgressListeners: () => {
       ipcRenderer.removeAllListeners("vcd-to-bin-progress");
     },
-    moveFile: (sourcePath: string, destPath: string) =>
-      ipcRenderer.invoke("move-file", sourcePath, destPath),
+    moveFile: (sourcePath: string, destPath: string, gameName?: string) =>
+      ipcRenderer.invoke("move-file", sourcePath, destPath, gameName),
     onMoveFileProgress: (callback: (progress: any) => void) => {
       ipcRenderer.on("move-file-progress", (event, progress) =>
         callback(progress)
@@ -420,7 +423,7 @@ contextBridge.exposeInMainWorld("windowAPI", buildWindowAPI());
 
 if (process.platform === "win32") {
   contextBridge.exposeInMainWorld("orbitVideos", {
-    pick: (root: string, quality: "standard" | "high") => ipcRenderer.invoke("orbit-video:pick", root, quality),
+    pick: (root: string, quality: "standard" | "high" | "psm") => ipcRenderer.invoke("orbit-video:pick", root, quality),
     start: (token: string, root: string) => ipcRenderer.invoke("orbit-video:start", token, root),
     cancel: () => ipcRenderer.invoke("orbit-video:cancel"),
     onProgress: (callback: (progress: unknown) => void) => {

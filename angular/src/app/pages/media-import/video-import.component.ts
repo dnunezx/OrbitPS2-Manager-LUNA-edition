@@ -2,7 +2,7 @@ import {Component, Input, OnDestroy, signal} from '@angular/core';
 
 interface Row {token?: string; name: string; label?: string; error?: string; complete?: boolean;}
 interface Progress {token: string; phase: string; percent: number|null;}
-type VideoQuality = 'standard' | 'high';
+type VideoQuality = 'standard' | 'high' | 'psm';
 declare global {
   interface Window {
     orbitVideos: {
@@ -22,12 +22,16 @@ declare global {
         (change)="setQuality($any($event.target).value)">
         <option value="standard">Standard · up to 320×240</option>
         <option value="high">High Quality · up to 640×480</option>
+        <option value="psm">Stock Player PSM · picture test</option>
       </select>
     </label>
     <button class="btn btn-outline" [disabled]="busy()" (click)="pick()">Choose videos…</button>
   </div>
   @if (quality === 'high') {
     <p class="mt-2 text-sm">Targets 640×360 for widescreen and 640×480 for 4:3.</p>
+  }
+  @if (quality === 'psm') {
+    <p class="mt-2 text-sm">Requires a Movie Channel build with exFAT PSM support. Converted clips are silent in this preview.</p>
   }
   @for (row of rows(); track $index) {
     <div class="mt-3 text-sm"><strong>{{row.name}}</strong>

@@ -15,17 +15,22 @@ function load(file, deps) {
 }
 const core = { Component: () => t => t, Injectable: () => t => t };
 const sanitizer = load('angular/src/app/shared/utils/sanitize-game-filename.ts', {});
+const artworkPresets = load('angular/src/app/shared/constants/artwork-presets.ts', {});
+const artworkOptions = load('src/shared/artwork-options.ts', {});
 const identities = load('angular/src/app/shared/utils/ps1-artwork-identities.ts', {
   '@shared/utils/sanitize-game-filename': sanitizer,
 });
 const { ImportComponent } = load('angular/src/app/pages/import/import.component.ts', {
   '@angular/core': core, 'lucide-angular': {}, '@angular/common': {},
   '../../shared/services/library.service': {}, '../../shared/services/jobs.service': {},
+  '@shared/constants/artwork-presets': artworkPresets,
+  '../../../../../src/shared/artwork-options': artworkOptions,
 });
 const { JobsService } = load('angular/src/app/shared/services/jobs.service.ts', {
   '@angular/core': core, rxjs,
   './logs.service': {}, './library.service': {}, './confirm-dialog.service': {},
-  '@shared/constants/artwork-presets': load('angular/src/app/shared/constants/artwork-presets.ts', {}),
+  '@shared/constants/artwork-presets': artworkPresets,
+  '../../../../../src/shared/artwork-options': artworkOptions,
 });
 const { LibraryService } = load('angular/src/app/shared/services/library.service.ts', {
   '@angular/core': core, rxjs, './logs.service': {}, './settings.service': {}, '../types/game.type': {},
@@ -44,17 +49,22 @@ const { LibraryService } = load('angular/src/app/shared/services/library.service
     validatePs1Vcd: async () => ({ success: true }),
   } };
   const c = new ImportComponent({ currentDirectoryValue: 'X:\\' }, { enqueue: jobs => queued = jobs });
+  assert.deepEqual([...c.selectedArtwork], ['COV', 'ICO', 'PSBBN', 'SCROLL']);
+  assert.equal(c.artworkResolution('SCROLL'), '300 × 125');
   c.setMode('ps1'); await c.addFiles(); assert.equal(c.psxcoreStatus.readyToLaunch, false); assert.equal(c.staged.length, 2); assert.equal(c.readyCount, 0);
+  assert.deepEqual([...c.selectedArtwork], ['COV', 'PSBBN', 'SCROLL']);
   c.staged[1].selected = true; assert.equal(c.readyCount, 1); c.importAll();
   assert.equal(queued.length, 1); assert.equal(queued[0].archiveEntry, 'Disc 2/Game.cue'); assert.equal('launcherMode' in queued[0], false);
   const jobs = Object.create(JobsService.prototype); jobs.patchJob = () => {};
   await jobs.runPs1Job({ ...queued[0], id: 'test' }, 'X:\\');
   assert.equal(ipcCall[5], 'Disc 2/Game.cue'); assert.equal(progressRemoved, true);
+  assert.deepEqual(ipcCall[2], { types: ['COV', 'PSBBN', 'SCROLL'], psbbnSize: 256 });
   c.setMode('ps2-cd'); c.staged = [{ key: 'manual.cue', path: 'manual.cue', selected: true, invalid: true, gameName: 'Manual PS2', gameId: 'SLUS_123.45' }];
   assert.equal(c.readyCount, 1); c.importAll(); assert.equal(queued[0].type, 'ps2-cd');
-  c.setMode('ps2-dvd'); c.keepOriginalName = true;
+  assert.deepEqual(queued[0].downloadArtwork, { types: ['COV', 'ICO', 'PSBBN', 'SCROLL'], psbbnSize: 256 });
+  c.setMode('ps2-dvd');
   c.staged = [{ key: 'DVD.iso', path: 'DVD.iso', selected: true, invalid: false, gameName: 'PS2 DVD', gameId: 'SLUS_123.45' }];
-  c.importAll(); assert.equal(queued[0].type, 'ps2-dvd'); assert.equal(queued[0].keepOriginalName, true);
+  c.importAll(); assert.equal(queued[0].type, 'ps2-dvd');
   const library = Object.create(LibraryService.prototype); library.setCurrentAction = () => {};
   const game = await library.parseSingleFile({ name: 'Homebrew (Disc 2)', extension: '.VCD', path: 'X:\\POPS\\Homebrew (Disc 2).VCD', parentPath: 'X:\\POPS', stats: { size: 1234567 } });
   assert.equal(game.system, 'PS1'); assert.equal(game.gameId, ''); assert.equal(game.title, 'Homebrew (Disc 2)');

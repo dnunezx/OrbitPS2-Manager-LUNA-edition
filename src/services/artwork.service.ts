@@ -2,17 +2,16 @@
 import * as fs from "fs/promises";
 import path from "path";
 import https from "https";
-import { dialog, nativeImage } from "electron";
+import { dialog, nativeImage, type NativeImage } from "electron";
 import { createLogger, formatBytes } from "../logger";
 import { fillGameMetadata } from "./game-metadata.service";
 import { ensureChildDirectory } from "../utils/safe-install";
 import { artRemoteFileNames, artSlotFileNames } from "./artwork-filenames";
-import { validateArtworkPng } from "../utils/png-artwork";
+import { normalizeArtworkPng, readPngInfo, validateArtworkPng } from "../utils/png-artwork";
+import { downloadArchiveDiscIcon, downloadPs1DiscIcon } from "./disc-artwork.service";
+import { DEFAULT_ARTWORK_TYPES, PSBBN_ART_SIZES, type PsbbnArtSize } from "../shared/artwork-options";
 
 const log = createLogger("artwork");
-const PSBBN_ART_BASE_URL =
-  "https://raw.githubusercontent.com/CosmicScale/psbbn-art-database/refs/heads/main/art";
-
 function isSafeArtworkName(value: string): boolean {
   return /^[A-Za-z0-9_.-]+$/.test(value);
 }
@@ -60,6 +59,72 @@ export type ArtDownloader = (url: string, fileName: string) => Promise<Buffer>;
  */
 const DOWNLOAD_TIMEOUT_MS = 30_000;
 
+// Internet Archive serves individual ZIP members from this PS2 disc scan set.
+const DISC_ICON_ARCHIVE = "https://archive.org/download/ntsc-hi-res-8-bit";
+
+function highResolutionDiscIconUrls(gameId: string): string[] {
+  if (!/^[A-Z]{4}_\d{3}\.\d{2}$/.test(gameId)) return [];
+
+  const fileName = `${gameId}_ICO.png`;
+  const ntsc = `${DISC_ICON_ARCHIVE}/NTSC%20Hi-Res%208-bit.zip/${encodeURIComponent(`NTSC Hi-Res 8-bit/128x128 named/${fileName}`)}`;
+  const regional = `${DISC_ICON_ARCHIVE}/%2BRegion%20Update.zip/${encodeURIComponent(`+Region Update/syntax_X/ART/${fileName}`)}`;
+  return /^(SCUS|SLUS)/.test(gameId) ? [ntsc, regional] : [regional, ntsc];
+}
+
+async function loadPs1DiscIcon(gameId: string) {
+  try {
+    return await downloadPs1DiscIcon(gameId);
+  } catch (err: any) {
+    log.verbose(`PS1 disc scan unavailable for ${gameId}: ${err.message}`);
+    return null;
+  }
+}
+
+function requireNativeDiscIcon(buffer: Buffer): void {
+  if (validateArtworkPng(buffer, "PS2", "ICO").failures.length > 0) {
+    throw new Error("Disc scan must be a native 128×128 indexed PNG for OPL.");
+  }
+}
+
+/** Flat art database behind LUNA's square covers. */
+const PSBBN_ART_BASE_URL =
+  "https://raw.githubusercontent.com/CosmicScale/psbbn-art-database/refs/heads/main/art";
+
+/**
+ * The two assets LUNA reads that OPL does not. Both live in their own
+ * sub-folder of `ART/`, so they never collide with the flat OPL files and OPL
+ * itself never sees them.
+ *
+ * - `PSBBN` is the 256x256 square cover from the PSBBN art database, saved
+ *   under the identity alone (`ART/PSBBN/<name>.png`) — the name LUNA looks up.
+ *   It is the one asset served as truecolor rather than 8-bit indexed PNG and
+ *   is saved as a square PNG at the selected resolution.
+ * - `SCROLL` is the same logo the OPL database already serves, written a second
+ *   time as `ART/SCROLL/<name>_LGO.png` for LUNA's Scroll view. A user can have
+ *   one of the two without the other, which is why it is its own type.
+ */
+const LUNA_ART_TYPES: Record<
+  string,
+  {
+    subDir: string;
+    fileName: (localName: string) => string;
+    /** OPL-database type to fetch; omitted when `url` supplies its own source. */
+    remoteType?: string;
+    url?: (gameId: string) => string;
+  }
+> = {
+  PSBBN: {
+    subDir: "PSBBN",
+    fileName: (localName) => `${localName}.png`,
+    url: (gameId) => `${PSBBN_ART_BASE_URL}/${encodeURIComponent(gameId)}.png`,
+  },
+  SCROLL: {
+    subDir: "SCROLL",
+    fileName: (localName) => `${localName}_LGO.png`,
+    remoteType: "LGO",
+  },
+};
+
 async function downloadBuffer(url: string, fileName: string): Promise<Buffer> {
   return new Promise<Buffer>((resolve, reject) => {
     const request = https.get(url, (res) => {
@@ -86,10 +151,9 @@ async function downloadBuffer(url: string, fileName: string): Promise<Buffer> {
 /**
  * Download the requested art types for one game.
  *
- * Every type is fetched over the single HTTPS path below — `downloader` exists
- * so tests can fake the network. For each type the candidate names from
- * `artRemoteFileNames` are walked in order and the first hit is written under
- * the local name of the type that was requested (`<localName>_<type>.png`).
+ * For each type the candidates are walked in order and the first compatible
+ * hit is written under the requested local name (`<localName>_<type>.png`).
+ * Disc icons try higher-resolution scans before the standard OPL database.
  *
  * - `saveAsByType` overrides only the *local* name, never the request: the
  *   wizard picks a concrete database file (`SCR_05`, `BG_02`) and stores it as
@@ -98,7 +162,7 @@ async function downloadBuffer(url: string, fileName: string): Promise<Buffer> {
  *   variants of the family, so a bulk run still fills `SCR`/`SCR2`/`BG` for a
  *   game whose database holds only, say, `SCR_05`.
  *
- * A remote file is downloaded at most once per destination folder: whichever type claims it
+ * A remote file is downloaded at most once per call: whichever type claims it
  * first keeps it and every later type drops it from its candidates. Without that
  * a game whose database holds a single indexed variant would fill each slot from
  * the same image — `SCR_05` landing in both `SCR` and `SCR2`, overwriting a real
@@ -117,23 +181,34 @@ export async function downloadArtByGameId(
   artTypes?: string[],
   downloaderOrPreserve: ArtDownloader | boolean = downloadBuffer,
   saveAsByType?: Record<string, string>,
-  wideSlotFallback = false
+  wideSlotFallback = false,
+  psbbnSize: PsbbnArtSize = PSBBN_ART_SIZES.standard,
 ) {
   const downloader = typeof downloaderOrPreserve === "function" ? downloaderOrPreserve : downloadBuffer;
   const preserveExisting = downloaderOrPreserve === true;
   const baseUrl = `https://raw.githubusercontent.com/Luden02/psx-ps2-opl-art-database/refs/heads/main/${system}`;
-  const types =
-    artTypes ?? (system === "PS2" ? ["COV", "ICO", "SCR", "LGO", "PSBBN"] : ["COV", "ICO", "SCR", "LGO"]);
+  const types = artTypes ?? DEFAULT_ARTWORK_TYPES[system];
   const results: any[] = [];
   const localName = saveAsName || gameId;
-  // Independent of cover availability: absent artwork still gets metadata.
+  /**
+   * Remote files already written by an earlier type of this call, per
+   * destination folder. Kept per folder so the LUNA sub-folders stay
+   * independent: `SCROLL` writes the very same logo file the root `LGO` slot
+   * does, and one must not drop the other's only candidate.
+   */
   const metadataTask = downloader === downloadBuffer
     ? fillGameMetadata(path.dirname(dirPath), [gameId], system)
       .catch((error) => [{ gameId, success: false, message: String(error) }])
     : Promise.resolve([]);
-  /** Remote files already written by an earlier type of this call. */
-  const claimed = new Set<string>();
-  const claimedScroll = new Set<string>();
+  const claimedByDir = new Map<string, Set<string>>();
+  const claimedIn = (dir: string): Set<string> => {
+    let set = claimedByDir.get(dir);
+    if (!set) {
+      set = new Set<string>();
+      claimedByDir.set(dir, set);
+    }
+    return set;
+  };
 
   log.info(
     `Downloading ${system} artwork for ${gameId} (${types.join(", ")}) into ${dirPath}`
@@ -144,6 +219,17 @@ export async function downloadArtByGameId(
   // is the first thing to find the folder missing.
   try {
     await fs.mkdir(dirPath, { recursive: true });
+    // LUNA reads its two assets from sub-folders that do not exist on a plain
+    // OPL drive, so they are created alongside ART/ when such a type is asked for.
+    const subDirs = types
+      .map((type) => LUNA_ART_TYPES[type]?.subDir)
+      .filter(
+        (sub, index, all): sub is string => !!sub && all.indexOf(sub) === index
+      );
+    for (const sub of subDirs) {
+      if (preserveExisting || sub === "SCROLL") await ensureChildDirectory(dirPath, sub);
+      else await fs.mkdir(path.join(dirPath, sub), { recursive: true });
+    }
   } catch (err: any) {
     const message = `Could not create artwork folder ${dirPath}: ${err.message}`;
     log.error(message);
@@ -155,18 +241,39 @@ export async function downloadArtByGameId(
   }
 
   for (const type of types) {
-    const isPsbbn = type.toUpperCase() === "PSBBN";
-    const isScroll = type.toUpperCase() === "SCROLL";
-    const remoteType = isScroll ? "LGO" : type;
-    const claimedInFolder = isScroll ? claimedScroll : claimed;
-    const candidates = isPsbbn ? [`${gameId}.png`] : wideSlotFallback
-      ? artSlotFileNames(gameId, remoteType, claimedInFolder)
-      : artRemoteFileNames(gameId, remoteType, claimedInFolder);
+    const luna = LUNA_ART_TYPES[type];
+    const destDir = luna ? path.join(dirPath, luna.subDir) : dirPath;
+    const claimed = claimedIn(destDir);
     // OPL only reads the base asset file, so an indexed code (e.g. `SCR_05`)
-    // is fetched by code but written under the base name it maps to.
-    const saveType = isScroll ? "LGO" : saveAsByType?.[type] ?? type;
-    const subDir = isPsbbn ? "PSBBN" : isScroll ? "SCROLL" : "";
-    const savePath = path.join(dirPath, subDir, isPsbbn ? `${gameId}.png` : `${localName}_${saveType}.png`);
+    // is fetched by code but written under the base name it maps to. The
+    // overrides are an OPL slot concept — a LUNA asset has one fixed name, so
+    // it takes the type it is fetched and normalized as instead.
+    const saveType = luna
+      ? (luna.remoteType ?? type)
+      : (saveAsByType?.[type] ?? type);
+    const remoteType = luna?.remoteType ?? type;
+    const fileNames = luna?.url
+      ? [`${gameId}.png`]
+      : wideSlotFallback
+        ? artSlotFileNames(gameId, remoteType, claimed)
+        : artRemoteFileNames(gameId, remoteType, claimed);
+    const isDiscIcon = remoteType === "ICO" && saveType === "ICO";
+    const ps1Scan = system === "PS1" && isDiscIcon && fileNames.length && downloader === downloadBuffer
+      ? await loadPs1DiscIcon(gameId)
+      : null;
+    const candidates: { fileName: string; url: string; discScan: boolean; buffer?: Buffer }[] = fileNames.flatMap((fileName) => {
+      const standard = { fileName, url: luna?.url ? luna.url(gameId) : `${baseUrl}/${gameId}/${fileName}`, discScan: false };
+      if (ps1Scan) return [{ fileName, ...ps1Scan, discScan: true }, standard];
+      if (system !== "PS2" || !isDiscIcon) return [standard];
+      return [
+        ...highResolutionDiscIconUrls(gameId).map((url) => ({ fileName, url, discScan: true })),
+        standard,
+      ];
+    });
+    const savePath = path.join(
+      destDir,
+      luna ? luna.fileName(type === "PSBBN" ? gameId : localName) : `${localName}_${saveType}.png`
+    );
     let lastUrl = "";
     let lastError: Error | null = null;
     let saved = false;
@@ -177,19 +284,20 @@ export async function downloadArtByGameId(
       );
     }
 
-    for (const fileName of candidates) {
-      const url = isPsbbn ? `${PSBBN_ART_BASE_URL}/${encodeURIComponent(gameId)}.png` : `${baseUrl}/${gameId}/${fileName}`;
+    for (const candidate of candidates) {
+      const { fileName, url, discScan } = candidate;
       lastUrl = url;
       log.verbose(`GET ${url}`);
 
       let buffer: Buffer;
       try {
-        buffer = await downloader(url, fileName);
+        const fetchCandidate = discScan && downloader === downloadBuffer ? downloadArchiveDiscIcon : downloader;
+        buffer = candidate.buffer ?? await fetchCandidate(url, fileName);
       } catch (err: any) {
         // The candidate is simply not in the database, or the socket failed —
         // both are answered by walking on to the next one.
         lastError = err;
-        const isLastCandidate = fileName === candidates[candidates.length - 1];
+        const isLastCandidate = candidate === candidates[candidates.length - 1];
         if (!isLastCandidate) {
           log.verbose(
             `${type} candidate ${fileName} failed for ${gameId}, trying next: ${err.message}`
@@ -198,39 +306,34 @@ export async function downloadArtByGameId(
         continue;
       }
 
-      // Real downloads always validate the RiptOPL/OPL PNG contract. A
-      // mismatch is only warned about — the original bytes are written anyway,
-      // rather than losing an asset. Test downloaders are skipped, so the
-      // sentinel bytes they return never trip the validator.
-      if (downloader === downloadBuffer && !isPsbbn) {
-        const { expected, failures } = validateArtworkPng(
-          buffer,
-          system,
-          saveType,
-        );
-        if (failures.length > 0) {
-          log.warn(
-            `${type} artwork for ${localName} may not display: ${failures.join("; ")}` +
-              (expected ? ` (expected ${expected.width}x${expected.height})` : ""),
-          );
+      let outputBuffer: Buffer;
+      try {
+        // Custom downloaders are the unit-test seam for URL/fallback behavior
+        // and may return sentinel bytes rather than image data. Production uses
+        // downloadBuffer and normalizes real database PNGs before disk writes.
+        if (discScan) requireNativeDiscIcon(buffer);
+        if (type === "PSBBN" && (downloader === downloadBuffer || psbbnSize === PSBBN_ART_SIZES.compact)) {
+          readPngInfo(buffer);
+          outputBuffer = squareArtworkPng(nativeImage.createFromBuffer(buffer), psbbnSize);
+        } else {
+          outputBuffer = !discScan && downloader === downloadBuffer
+            ? normalizeArtworkPng(buffer, system, saveType)
+            : buffer;
         }
+      } catch (err: any) {
+        // A database candidate can be a valid PNG but incompatible with
+
+        // unwritable, so continue to the next candidate instead of aborting the
+        // whole type before a compatible fallback can be tried.
+        lastError = new Error(
+          `Skipped incompatible ${type} candidate ${fileName}: ${err.message}`
+        );
+        log.warn(lastError.message);
+        continue;
       }
 
       try {
-        if (isPsbbn) {
-          if (downloader === downloadBuffer) {
-            const image = nativeImage.createFromBuffer(buffer);
-            if (image.isEmpty()) throw new Error("Downloaded PSBBN artwork is not a valid image");
-            const { width, height } = image.getSize(), edge = Math.min(width, height);
-            buffer = image.crop({ x: Math.floor((width - edge) / 2), y: Math.floor((height - edge) / 2), width: edge, height: edge })
-              .resize({ width: 256, height: 256, quality: "best" }).toPNG();
-          }
-        }
-        if (subDir) {
-          if (preserveExisting || isScroll) await ensureChildDirectory(dirPath, subDir);
-          else await fs.mkdir(path.dirname(savePath), { recursive: true });
-        }
-        await fs.writeFile(savePath, buffer, preserveExisting ? { flag: "wx" } : undefined);
+        await fs.writeFile(savePath, outputBuffer, preserveExisting ? { flag: "wx" } : undefined);
       } catch (err: any) {
         // The bytes are already in hand, so a local write failure says nothing
         // about the remaining candidates: fetching them again would re-download
@@ -242,15 +345,21 @@ export async function downloadArtByGameId(
         break;
       }
 
-      log.verbose(`Saved ${type} artwork (${formatBytes(buffer.length)}) → ${savePath}`);
+      log.verbose(
+        `Saved ${type} artwork (${formatBytes(outputBuffer.length)}) → ${savePath}`
+      );
       results.push({
         name: localName,
         type,
-        source: isPsbbn ? "PSBBN" : fileName.slice(gameId.length + 1).replace(/\.png$/i, ""),
+        // Which database variant filled the slot. A file that is not named
+        // `<gameId>_<code>` (LUNA's square cover) has no variant to report.
+        source: type === "PSBBN" ? "PSBBN" : fileName.startsWith(`${gameId}_`)
+          ? fileName.slice(gameId.length + 1).replace(/\.png$/i, "")
+          : "",
         url,
         savedPath: savePath,
       });
-      claimedInFolder.add(fileName);
+      claimed.add(fileName);
       saved = true;
       break;
     }
@@ -288,20 +397,112 @@ export interface AvailableArtEntry {
   downloadUrl: string;
 }
 
+async function highResolutionDiscIconEntry(gameId: string, system: "PS1" | "PS2"): Promise<AvailableArtEntry | null> {
+  const fileName = `${gameId}_ICO.png`;
+  if (system === "PS1") {
+    const scan = await loadPs1DiscIcon(gameId);
+    return scan && { type: "ICO", fileName, downloadUrl: `data:image/png;base64,${scan.buffer.toString("base64")}` };
+  }
+  for (const url of highResolutionDiscIconUrls(gameId)) {
+    try {
+      const buffer = await downloadArchiveDiscIcon(url);
+      requireNativeDiscIcon(buffer);
+      return { type: "ICO", fileName, downloadUrl: `data:image/png;base64,${buffer.toString("base64")}` };
+    } catch (err: any) {
+      log.verbose(`Disc scan preview unavailable for ${gameId}: ${err.message}`);
+    }
+  }
+  return null;
+}
+
+/**
+ * The game's square cover in the PSBBN database, or null when it holds none.
+ *
+ * A HEAD is enough — the single-game wizard only needs to know the file is
+ * there, and the raw host answers without the GitHub API's rate limit. A failed
+ * probe only means the square cover cannot be offered this time; it never costs
+ * the caller its OPL listing.
+ */
+async function psbbnArtEntry(gameId: string): Promise<AvailableArtEntry | null> {
+  const fileName = `${gameId}.png`;
+  const url = `${PSBBN_ART_BASE_URL}/${fileName}`;
+  log.verbose(`HEAD ${url}`);
+
+  try {
+    const status = await new Promise<number>((resolve, reject) => {
+      const request = https.request(url, { method: "HEAD" }, (res) => {
+        res.resume();
+        resolve(res.statusCode ?? 0);
+      });
+      request.setTimeout(DOWNLOAD_TIMEOUT_MS, () => {
+        request.destroy(new Error(`Timed out checking ${fileName}`));
+      });
+      request.on("error", reject);
+      request.end();
+    });
+    return status === 200 ? { type: "PSBBN", fileName, downloadUrl: url } : null;
+  } catch (err: any) {
+    log.verbose(`PSBBN art probe failed for ${gameId}: ${err.message}`);
+    return null;
+  }
+}
+
+/**
+ * Every asset the databases hold for one game, OPL's and LUNA's alike.
+ *
+ * The scroll logo needs no lookup of its own: it is the OPL logo written to a
+ * second place, so it is offered exactly when that logo exists. The square
+ * cover comes from a different database and is probed alongside the OPL
+ * listing. A failed OPL listing (a rate limit, most often) is reported as it
+ * stands rather than half-answered from the other database.
+ */
+export async function listAvailableArt(
+  gameId: string,
+  system: "PS1" | "PS2" = "PS2"
+): Promise<{ success: boolean; data: AvailableArtEntry[]; message?: string }> {
+  const [opl, psbbn, discIcon] = await Promise.all([
+    listOplArt(gameId, system),
+    psbbnArtEntry(gameId),
+    highResolutionDiscIconEntry(gameId, system),
+  ]);
+  if (!opl.success && !discIcon) return opl;
+
+  const oplEntries = discIcon
+    ? [...opl.data.filter((art) => art.type.toUpperCase() !== "ICO"), discIcon]
+    : opl.data;
+  const data = withLunaArt(oplEntries, psbbn);
+  // Keeps the "nothing available yet" message the OPL listing produced.
+  if (data.length === 0) return opl;
+  return { success: true, data };
+}
+
+/**
+ * Folds LUNA's assets into an OPL listing.
+ *
+ * The scroll logo is offered exactly when the OPL logo is — it is the same
+ * image written to a second place, so it carries that entry's file and preview
+ * URL rather than a lookup of its own.
+ */
 export function withLunaArt(
-  entries: AvailableArtEntry[],
-  psbbn: AvailableArtEntry | null,
+  oplEntries: AvailableArtEntry[],
+  psbbn: AvailableArtEntry | null
 ): AvailableArtEntry[] {
-  const logo = entries.find((entry) => entry.type.toUpperCase() === "LGO");
-  const data = [...entries];
-  if (logo) data.push({ ...logo, type: "SCROLL" });
+  const logo = oplEntries.find((entry) => entry.type.toUpperCase() === "LGO");
+  const data = [...oplEntries];
+  if (logo) {
+    data.push({
+      type: "SCROLL",
+      fileName: logo.fileName,
+      downloadUrl: logo.downloadUrl,
+    });
+  }
   if (psbbn) data.push(psbbn);
   return data;
 }
 
-export async function listAvailableArt(
+async function listOplArt(
   gameId: string,
-  system: "PS1" | "PS2" = "PS2"
+  system: "PS1" | "PS2"
 ): Promise<{ success: boolean; data: AvailableArtEntry[]; message?: string }> {
   const url = `https://api.github.com/repos/Luden02/psx-ps2-opl-art-database/contents/${system}/${gameId}`;
   log.verbose(`GET ${url}`);
@@ -358,18 +559,25 @@ export async function listAvailableArt(
           }))
       : [];
 
-    const psbbnUrl = `${PSBBN_ART_BASE_URL}/${encodeURIComponent(gameId)}.png`;
-    const psbbn = gameId && await remoteFileExists(psbbnUrl)
-      ? { type: "PSBBN", fileName: `${gameId}.png`, downloadUrl: psbbnUrl }
-      : null;
-    const data = withLunaArt(entries, psbbn);
-
-    log.info(`Found ${data.length} artwork file(s) for ${gameId} in ${system} database`);
-    return { success: true, data };
+    log.info(`Found ${entries.length} artwork file(s) for ${gameId} in ${system} database`);
+    return { success: true, data: entries };
   } catch (err: any) {
     log.warn(`Failed to list artwork for ${gameId}: ${err.message}`);
     return { success: false, data: [], message: err.message };
   }
+}
+
+function squareArtworkPng(source: NativeImage, size: PsbbnArtSize): Buffer {
+  if (source.isEmpty()) throw new Error("The selected image could not be decoded.");
+  const { width, height } = source.getSize();
+  const edge = Math.min(width, height);
+  const square = source.crop({
+    x: Math.floor((width - edge) / 2),
+    y: Math.floor((height - edge) / 2),
+    width: edge,
+    height: edge,
+  });
+  return square.resize({ width: size, height: size, quality: "best" }).toPNG();
 }
 
 export async function importCustomPsbbnArt(
@@ -402,15 +610,7 @@ export async function importCustomPsbbnArt(
     return { success: false, message: "The selected image could not be decoded." };
   }
 
-  const { width, height } = source.getSize();
-  const edge = Math.min(width, height);
-  const square = source.crop({
-    x: Math.floor((width - edge) / 2),
-    y: Math.floor((height - edge) / 2),
-    width: edge,
-    height: edge,
-  });
-  const png = square.resize({ width: 256, height: 256, quality: "best" }).toPNG();
+  const png = squareArtworkPng(source, PSBBN_ART_SIZES.standard);
   const psbbnDir = path.join(oplRoot, "ART", "PSBBN");
   const savedPath = path.join(psbbnDir, `${gameId}.png`);
   await fs.mkdir(psbbnDir, { recursive: true });

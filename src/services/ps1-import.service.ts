@@ -10,6 +10,7 @@ import { inspectCue, resolvePs1Source } from "./ps1-source.service";
 import { validateVcd } from "../utils/psxcore-vcd";
 import { requireSpace, publishFile, uniqueVcdPath, ensureChildDirectory } from "../utils/safe-install";
 import { downloadArtByGameId } from "./artwork.service";
+import { DEFAULT_IMPORT_ARTWORK_TYPES, type ImportArtwork } from "../shared/artwork-options";
 import { sanitizeGameFilename } from "../utils/sanitize";
 import { describeFileAccessError } from "../utils/file-access-error";
 import { createLogger } from "../logger";
@@ -26,7 +27,7 @@ export interface ImportPs1Result {
 }
 
 export async function importPs1Game(
-  source: string, oplRoot: string, downloadArtwork: boolean,
+  source: string, oplRoot: string, downloadArtwork: ImportArtwork,
   overrideGameId?: string, overrideGameName?: string,
   onProgress?: (percent: number, stage: string) => void, archiveEntry?: string
 ): Promise<ImportPs1Result> {
@@ -81,9 +82,13 @@ export async function importPs1Game(
     onProgress?.(86, "Installing validated VCD");
     await publishFile(tempVcd, vcdPath, validateVcd);
     if (downloadArtwork && gameId) {
+      const options = typeof downloadArtwork === "object" ? downloadArtwork : undefined;
+      const types = options?.types ?? DEFAULT_IMPORT_ARTWORK_TYPES.PS1;
       try {
-        await ensureChildDirectory(oplRoot, "ART");
-        await downloadArtByGameId(artDir, gameId, "PS1", gameId, ["COV", "PSBBN"], true);
+        if (types.length) {
+          await ensureChildDirectory(oplRoot, "ART");
+          await downloadArtByGameId(artDir, gameId, "PS1", gameId, types, true, undefined, undefined, options?.psbbnSize);
+        }
       } catch { /* Artwork availability does not invalidate the installed disc. */ }
     }
     const action = isVcd ? "Validated" : "Converted";

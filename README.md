@@ -1,6 +1,6 @@
 ![Logo](assets/orbitps2-manager-logo.svg)
 
-**OrbitPS2 Manager - LUNA Edition** — a LUNA-aware, cross-platform manager for PlayStation 2 libraries and PSBBN artwork.
+**Nexus Manager (Luna Loader)** manages PlayStation 2 libraries and artwork and provides Nexus installation and updates on Windows.
 
 ![Platform](https://img.shields.io/badge/platform-Windows%20%7C%20macOS%20%7C%20Linux-blue)
 ![License](https://img.shields.io/badge/license-GPLv3-green)
@@ -102,6 +102,9 @@ and choose your files. On the console, open **Movie Channel → Refresh Movies
 640×360 widescreen or 640×480 for 4:3. Test playback on your console before
 converting a collection at High Quality.
 
+The Stock Player PSM preset is a picture-only preview for Movie Channel builds
+with exFAT PSM support. Converted clips are silent.
+
 Windows CI builds include the Movie Channel helper. Install FFmpeg and
 FFprobe (for example, `winget install --id Gyan.FFmpeg -e`), make sure
 both are on PATH, and reopen Orbit. A local Windows packager can optionally
@@ -157,20 +160,20 @@ The **Library** page is your home base.
 
 ## 3. Import games
 
-Go to the **Import** page and follow the three steps:
+Go to **Import Games** and follow the three steps:
 
 1. **Pick the disc type:**
    | Type | Accepts | What happens |
    |------|---------|--------------|
    | **PS2 DVD** | `.iso` / `.zso` | Copied into `DVD/` |
    | **PS2 CD** | ISO or CUE with matching BIN files | Copied or converted to one ISO in `CD/` |
-   | **PS1 / POPS** | `.cue` / `.zip` | Converted to `.vcd`, plus a launcher (see below) |
+   | **PS1 / POPS** | `.cue` / `.bin` / `.zip` / `.vcd` | Prepares and validates a VCD for PSXCore in `POPS/` |
    | **App / Homebrew** | `.elf` | Copied into its own `APPS/` folder with a `title.cfg` launcher |
 
 2. **Set options:**
-   - **Download artwork after import** — grabs cover/icon/screenshot automatically.
-   - *(PS2 DVD)* **Use new OPL naming** — saves as `<Title>.iso` instead of `SLES_123.45.<Title>.iso`; OPL reads the game ID from the disc's `SYSTEM.CNF`.
-   - *(PS1)* Orbit prepares validated VCDs for LUNA / PSXCore in `POPS/`.
+   - **Download artwork after import** shows the available artwork types and their dimensions. Front Cover, PSBBN Square Art and Scroll Logo are selected for PS1 and PS2. PS2 also defaults to Disc Icon.
+   - **PSBBN square art** defaults to 256 × 256. The optional 128 × 128 Compact size uses fewer pixels.
+   - PS2 imports use title-only filenames such as `<Title>.iso`. OPL reads the game ID from the disc's `SYSTEM.CNF`.
 
 3. **Select files & review** — add one or many files. The app auto-detects the game ID and name by reading each disc; if something can't be resolved it's flagged so you can fill it in manually. Click **Import** and watch the queued progress.
 
@@ -179,7 +182,7 @@ Go to the **Import** page and follow the three steps:
 - **One game:** use the game's **⋮ → Fetch artwork**.
 - **Whole library:** use the top-right **⋮ → Download artwork for all games**.
 
-Art comes from the [PSX / PS2 OPL Art Database](https://github.com/Luden02/psx-ps2-opl-art-database) and lands in the `ART/` folder as `GAMEID_COV / _ICO / _SCR / _LGO`. Game logos are included by default in imports, bulk artwork selection, and the LUNA PSBBN preset; individual selections remain customizable.
+OPL artwork comes from the [PSX / PS2 OPL Art Database](https://github.com/Luden02/psx-ps2-opl-art-database) and uses names such as `ART/GAMEID_COV.png`. The Scroll Logo selected by default for imports is saved under `ART/SCROLL/`. Screenshots and the regular Game Logo can be selected individually.
 
 ## 5. Compress / convert disc images
 

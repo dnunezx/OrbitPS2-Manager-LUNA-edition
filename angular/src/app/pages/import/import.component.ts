@@ -3,6 +3,20 @@ import { LucideAngularModule } from 'lucide-angular';
 import { LibraryService } from '../../shared/services/library.service';
 import { JobsService, ImportJobType } from '../../shared/services/jobs.service';
 import { AsyncPipe } from '@angular/common';
+import { artTypeLabel, KNOWN_ART_TYPES } from '@shared/constants/artwork-presets';
+import {
+  ARTWORK_DIMENSIONS,
+  DEFAULT_IMPORT_ARTWORK_TYPES,
+  PSBBN_ART_SIZES,
+  type ImportArtwork,
+  type PsbbnArtSize,
+} from '../../../../../src/shared/artwork-options';
+
+const IMPORT_ARTWORK_LABELS: Record<string, string> = {
+  COV: 'Front cover',
+  ICO: 'Disc icon',
+  PSBBN: 'PSBBN square art',
+};
 
 interface StagedFile {
   key: string;
@@ -33,8 +47,13 @@ export class ImportComponent implements OnDestroy {
 
   importMode: ImportJobType = 'ps2-dvd';
   downloadArtwork = true;
-  /** PS2 DVD only: keep the original filename (new OPL convention). */
-  keepOriginalName = false;
+  readonly artworkTypes = KNOWN_ART_TYPES;
+  readonly psbbnSizes = PSBBN_ART_SIZES;
+  psbbnSize: PsbbnArtSize = PSBBN_ART_SIZES.standard;
+  private readonly artworkSelections = {
+    ps2: new Set(DEFAULT_IMPORT_ARTWORK_TYPES.PS2),
+    ps1: new Set(DEFAULT_IMPORT_ARTWORK_TYPES.PS1),
+  };
   psxcoreStatus?: PsxcoreStatus;
   checkingPsxcore = false;
 
@@ -86,6 +105,29 @@ export class ImportComponent implements OnDestroy {
   }
   get isApp(): boolean {
     return this.importMode === 'apps';
+  }
+
+  get selectedArtwork(): Set<string> {
+    return this.artworkSelections[this.isGamePsx ? 'ps1' : 'ps2'];
+  }
+
+  artworkLabel(type: string): string {
+    return IMPORT_ARTWORK_LABELS[type] ?? artTypeLabel(type);
+  }
+
+  artworkResolution(type: string): string {
+    if (type === 'PSBBN') return `${this.psbbnSize} × ${this.psbbnSize}`;
+    const dimensions = ARTWORK_DIMENSIONS[this.isGamePsx ? 'PS1' : 'PS2'][type === 'SCROLL' ? 'LGO' : type];
+    return dimensions ? `${dimensions.width} × ${dimensions.height}` : 'Varies by game';
+  }
+
+  setArtworkType(type: string, enabled: boolean): void {
+    if (enabled) this.selectedArtwork.add(type);
+    else this.selectedArtwork.delete(type);
+  }
+
+  setAllArtworkTypes(enabled: boolean): void {
+    for (const type of this.artworkTypes) this.setArtworkType(type, enabled);
   }
 
   /**
@@ -318,6 +360,10 @@ export class ImportComponent implements OnDestroy {
     if (!ready.length) {
       return;
     }
+    const downloadArtwork: ImportArtwork =
+      !this.isApp && this.downloadArtwork && this.selectedArtwork.size > 0
+        ? { types: this.artworkTypes.filter((type) => this.selectedArtwork.has(type)), psbbnSize: this.psbbnSize }
+        : false;
     this._jobs.enqueue(
       ready.map((f) => ({
         type: this.importMode,
@@ -325,9 +371,8 @@ export class ImportComponent implements OnDestroy {
         filePath: f.path,
         gameId: f.gameId,
         gameName: f.gameName,
-        downloadArtwork: this.downloadArtwork,
+        downloadArtwork,
         archiveEntry: f.archiveEntry,
-        keepOriginalName: this.isGameDvd ? this.keepOriginalName : undefined,
       }))
     );
     this.staged = [];

@@ -111,3 +111,24 @@ test("moving into a destination with no conflict still works", async () => {
     assert.equal(await fs.readFile(path.join(destDir, "SSX 3.iso"), "utf8"), "incoming");
   });
 });
+
+test("DVD import moves directly to a title-only filename and refuses title collisions", async () => {
+  await withTempDir(async (dir) => {
+    const destDir = path.join(dir, "DVD");
+    const first = path.join(dir, "SLUS_207.72.SSX 3.zso");
+    const second = path.join(dir, "SLES_516.34.SSX 3.zso");
+    await fs.writeFile(first, "ntsc");
+    await fs.writeFile(second, "pal");
+
+    const imported = await moveFile(first, destDir, undefined, "SSX 3");
+    assert.equal(imported.success, true);
+    const destination = path.join(destDir, "SSX 3.zso");
+    assert.equal(imported.newPath, destination);
+
+    const duplicate = await moveFile(second, destDir, undefined, "SSX 3");
+    assert.equal(duplicate.success, false);
+    assert.deepEqual(await fs.readdir(destDir), ["SSX 3.zso"]);
+    assert.equal(await fs.readFile(destination, "utf8"), "ntsc");
+    assert.equal(await fs.readFile(second, "utf8"), "pal");
+  });
+});
