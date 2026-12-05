@@ -21,8 +21,30 @@ function Get-NexusPackageRequirements($Package, [string]$ManifestPath, [string]$
         $capability = if ($Mode -ceq 'fresh') { 'hybrid-fresh-v1' } else { 'ext2-files-v1' }
         if ($null -eq $caps) { throw "This release does not provide $Mode." }
         if ($caps -isnot [array] -or $caps.Count -eq 0) { throw "Missing $Mode capabilities." }
+        $runtimeCapability = 'apa-runtimes-v1'
         foreach ($cap in $caps) {
-            if ($cap -cne $capability) { throw "A newer Nexus Manager is required for $Mode capability '$cap'." }
+            if ($cap -cne $capability -and !($Mode -ceq 'update' -and $cap -ceq $runtimeCapability)) {
+                throw "A newer Nexus Manager is required for $Mode capability '$cap'."
+            }
+        }
+        if ($caps -cnotcontains $capability -or @($caps | Select-Object -Unique).Count -ne $caps.Count) {
+            throw "Invalid $Mode capabilities."
+        }
+        $runtimes = $null
+        if ($Package.required.PSObject.Properties['nativeRuntimes']) {
+            if ($Package.required.nativeRuntimes -isnot [array] -or $Package.required.nativeRuntimes.Count -ne 2) {
+                throw 'Invalid signed Nexus runtime list.'
+            }
+            $runtimes = [NexusUpdate.RequiredRuntime[]]@(foreach ($runtime in $Package.required.nativeRuntimes) {
+                if ($runtime.name -isnot [string] -or $runtime.sha256 -isnot [string] -or
+                    $runtime.previousSha256 -isnot [array] -or $runtime.allowMissing -isnot [bool]) {
+                    throw 'Invalid signed Nexus runtime declaration.'
+                }
+                [NexusUpdate.RequiredRuntime]::new($runtime.name,$runtime.sha256,[string[]]$runtime.previousSha256,$runtime.allowMissing)
+            })
+        }
+        if ($Mode -ceq 'update' -and (($caps -ccontains $runtimeCapability) -ne ($null -ne $runtimes))) {
+            throw 'Signed Nexus runtime declarations and update capabilities must agree.'
         }
         if ($Package.required.components -isnot [array]) { throw 'Missing Nexus component declarations.' }
         $components = [NexusUpdate.RequiredComponent[]]@(foreach ($c in $Package.required.components) {
@@ -32,7 +54,7 @@ function Get-NexusPackageRequirements($Package, [string]$ManifestPath, [string]$
             [NexusUpdate.RequiredComponent]::new($c.path,$c.sha256,[string[]]$c.previousSha256,$c.action,[int]$c.permissions)
         })
         if ($Package.required.legacyDashboards -isnot [array]) { throw 'Missing legacy dashboard policy.' }
-        return [NexusUpdate.PackageRequirements]::new($Package.required.profile,$components,3,[string[]]$Package.required.legacyDashboards)
+        return [NexusUpdate.PackageRequirements]::new($Package.required.profile,$components,3,[string[]]$Package.required.legacyDashboards,$runtimes)
     }
     if ($Package.version -eq 1) {
         if ($null -ne $Package.required) { throw 'Required fixes need a version 2 Nexus package.' }

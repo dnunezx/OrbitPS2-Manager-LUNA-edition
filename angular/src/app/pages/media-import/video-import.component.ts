@@ -31,7 +31,7 @@ declare global {
     <p class="mt-2 text-sm">Targets 640×360 for widescreen and 640×480 for 4:3.</p>
   }
   @if (quality === 'psm') {
-    <p class="mt-2 text-sm">Requires a Movie Channel build with exFAT PSM support. Converted clips are silent.</p>
+    <p class="mt-2 text-sm">Requires a Movie Channel build with exFAT PSM support. Soundtracks convert to 48 kHz stereo PCM.</p>
   }
   @for (row of rows(); track $index) {
     <div class="mt-3 text-sm"><strong>{{row.name}}</strong>

@@ -21,6 +21,18 @@ namespace NexusUpdate {
         public RequiredComponent(string path, string sha256, string[] previous, string action, int permissions)
             : this(path, sha256, previous) { Action = action; Permissions = permissions; }
     }
+    public sealed class RequiredRuntime {
+        internal const string Shared = "PP.NEXUS.RUNTIME", Psx = "PP.NEXUS.PSX";
+        internal readonly string Name, Sha256;
+        internal readonly string[] Previous;
+        internal readonly bool AllowMissing;
+        public RequiredRuntime(string name, string sha256, string[] previous, bool allowMissing) {
+            Name = name;
+            Sha256 = sha256;
+            Previous = previous == null ? new string[0] : (string[])previous.Clone();
+            AllowMissing = allowMissing;
+        }
+    }
     public sealed class PackageRequirements {
         internal const long LinuxRoot = 4299161600L, Dashboard = 4836032512L, ExtentBytes = 532676608L;
         internal const string Launcher = "/etc/rc.d/rc.bn", Poweroff = "/etc/rc.d/nexus-poweroff";
@@ -37,6 +49,7 @@ namespace NexusUpdate {
         internal bool MovieCollection { get { return paths.Length > RequiredFiles.Length; } }
         readonly Dictionary<string, RequiredComponent> files;
         internal readonly bool Declarative;
+        internal readonly RequiredRuntime[] Runtimes = new RequiredRuntime[0];
         internal const string ProfileMarker = "/bn/nexus/programs/hardware-profile";
         readonly string[] legacyDashboards;
         readonly string hardwareProfile;
@@ -52,18 +65,34 @@ namespace NexusUpdate {
             return p.StartsWith("/bn/script/", StringComparison.Ordinal) || p.StartsWith("/bn/modules/", StringComparison.Ordinal) ||
                 p.StartsWith("/bn/nexus/programs/", StringComparison.Ordinal) || RequiredFiles.Contains(p) ||
                 MovieFiles.Contains(p) || DesktopFiles.Contains(p) || p == "/bn/nexus/emelfm.copyright" ||
-                p == "/bn/nexus/library/worker" || p == "/bn/data/tex/psbblogo.tm2";
+                p == "/bn/nexus/library/worker" || p == "/bn/data/tex/psbblogo.tm2" ||
+                p == "/bn/nexus/library/ps1/capabilities" || p == "/bn/nexus/vmc/nexus-vmc-worker" ||
+                p == "/bn/nexus/vmc/fixed-cards.cap";
         }
         internal static bool StatePath(string p) {
             return p.StartsWith("/bn/nexus/appearance/state/", StringComparison.Ordinal) ||
                 p.StartsWith("/bn/nexus/game-settings/", StringComparison.Ordinal);
         }
-        public PackageRequirements(string profile, RequiredComponent[] components, int version, string[] legacy) {
+        public PackageRequirements(string profile, RequiredComponent[] components, int version, string[] legacy)
+            : this(profile, components, version, legacy, null) { }
+
+        public PackageRequirements(string profile, RequiredComponent[] components, int version, string[] legacy, RequiredRuntime[] runtimes) {
             if (version != 3 || (profile != "third-party-hdd" && profile != "sony-hdd") ||
                 components == null || components.Length == 0 || components.Length > 512)
                 throw new IOException("Unsupported Nexus profile or component list.");
             Declarative = true;
             hardwareProfile = profile;
+            if (runtimes != null && runtimes.Length != 0) {
+                // Require the shared runtime even if only PsxCore changes. Before profile
+                // markers existed, both adapters could ship the same dashboard binary.
+                if (runtimes.Length != 2 || runtimes.Any(r => r == null || !Digest(r.Sha256) ||
+                        r.Previous.Length > 32 || r.Previous.Any(h => !Digest(h) || h == r.Sha256) ||
+                        r.Previous.Distinct().Count() != r.Previous.Length) ||
+                        !runtimes.Any(r => r.Name == RequiredRuntime.Shared && !r.AllowMissing) ||
+                        !runtimes.Any(r => r.Name == RequiredRuntime.Psx))
+                    throw new IOException("Invalid signed Nexus runtime declarations.");
+                Runtimes = runtimes.OrderBy(r => r.Name == RequiredRuntime.Shared ? 0 : 1).ToArray();
+            }
             legacyDashboards = legacy ?? new string[0];
             if (legacyDashboards.Any(h => !Digest(h))) throw new IOException("Invalid legacy dashboard fingerprint.");
             files = new Dictionary<string, RequiredComponent>(StringComparer.Ordinal);

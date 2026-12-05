@@ -359,7 +359,7 @@ namespace NexusUpdate {
                     throw new IOException("Installed system APA geometry differs from the release.");
             }
             var existingHeaders = new HashSet<long>(headers.Keys);
-            const string shared = "PP.NEXUS.RUNTIME", psx = "PP.NEXUS.PSX";
+            const string shared = RequiredRuntime.Shared, psx = RequiredRuntime.Psx;
             if (!sourceHeaders.ContainsKey(Runtime) || Name(sourceHeaders[Runtime]) != shared)
                 throw new IOException("Release shared runtime is missing.");
             // The Sony MP4 preview uses the dashboard player and the Linux HDD reader.
@@ -367,7 +367,12 @@ namespace NexusUpdate {
             bool preserveGameRuntimes = declared || (requirements != null && requirements.MovieCollection &&
                 (imageSha256 == SonyExfatMovieV01 || imageSha256 == SonyMovieRefreshV01));
             long? runtimeAt = null, psxAt = null;
-            if (!preserveGameRuntimes) {
+            bool runtimeAdded = false;
+            if (declared && requirements.Runtimes.Length != 0) {
+                runtimeAt = StageRuntime(shared, input, output, sourceHeaders, headers, requirements.Runtimes[0]);
+                psxAt = StageRuntime(psx, input, output, sourceHeaders, headers, requirements.Runtimes[1]);
+                runtimeAdded = !existingHeaders.Contains(psxAt.Value);
+            } else if (!preserveGameRuntimes) {
                 runtimeAt = StageRuntime(shared, input, output, sourceHeaders, headers);
                 if (sourceHeaders.Values.Any(h => Name(h) == psx))
                     psxAt = StageRuntime(psx, input, output, sourceHeaders, headers);
@@ -389,7 +394,7 @@ namespace NexusUpdate {
                     !InRuntime(at, runtimeAt) && !InRuntime(at, psxAt) &&
                     !(sonyLauncherData.HasValue && InLinuxRoot(at)) &&
                     !(desktopSession && InDesktopVolume(at)) &&
-                    !(kernelUpdated && InBootPfs(at)) && !(existingHeaders.Contains(at) && !preserveGameRuntimes))
+                    !(kernelUpdated && InBootPfs(at)) && !(existingHeaders.Contains(at) && (!preserveGameRuntimes || runtimeAdded)))
                     throw new IOException("Update escaped the managed write scope.");
             }
             return new Plan { Changes = changes, UpdatedFiles = modified.OrderBy(p => p, StringComparer.Ordinal).ToArray(),
@@ -422,20 +427,65 @@ namespace NexusUpdate {
             output.Write(at, h);
         }
 
+        static string RuntimeDigest(Overlay disk, long at) {
+            // APA chain links are local to the drive. Sign the complete payload
+            // after the 1024-byte header, including unused PFS blocks.
+            using (var hash = SHA256.Create()) {
+                const int chunk = 1024 * 1024;
+                for (long offset = 1024; offset < RuntimeBytes;) {
+                    byte[] data = disk.Read(at + offset, (int)Math.Min(chunk, RuntimeBytes - offset));
+                    hash.TransformBlock(data, 0, data.Length, null, 0);
+                    offset += data.Length;
+                }
+                hash.TransformFinalBlock(new byte[0], 0, 0);
+                return BitConverter.ToString(hash.Hash).Replace("-", "").ToLowerInvariant();
+            }
+        }
+
+        public static void VerifyReleaseRuntimes(Stream source, Stream installed) {
+            NexusArchiveCapture.Reader.SurveySystem(source);
+            NexusArchiveCapture.Reader.SurveySystem(installed);
+            var input = new Overlay(source);
+            var output = new Overlay(installed);
+            var expected = Headers(input);
+            var actual = Headers(output);
+            foreach (string name in new[] { RequiredRuntime.Shared, RequiredRuntime.Psx }) {
+                var from = expected.Where(h => Name(h.Value) == name).ToArray();
+                var to = actual.Where(h => Name(h.Value) == name).ToArray();
+                if (from.Length != to.Length || from.Length > 1)
+                    throw new IOException("Updated runtime layout differs from the release: " + name + ".");
+                if (from.Length == 0) continue;
+                CheckRuntime(from[0].Key, from[0].Value);
+                CheckRuntime(to[0].Key, to[0].Value);
+                if (RuntimeDigest(input, from[0].Key) != RuntimeDigest(output, to[0].Key))
+                    throw new IOException("Updated runtime payload differs from the release: " + name + ".");
+            }
+        }
+
         static long StageRuntime(string name, Overlay input, Overlay output, Dictionary<long, byte[]> source,
-                                 Dictionary<long, byte[]> headers) {
+                                 Dictionary<long, byte[]> headers, RequiredRuntime rule = null) {
             var from = source.Where(h => Name(h.Value) == name).ToArray();
             var installed = headers.Where(h => Name(h.Value) == name).ToArray();
             if (from.Length != 1 || installed.Length > 1) throw new IOException("Ambiguous APA runtime: " + name);
             long origin = from[0].Key;
             CheckRuntime(origin, from[0].Value);
+            if (rule != null && RuntimeDigest(input, origin) != rule.Sha256)
+                throw new IOException("Signed runtime payload differs in the release: " + name + ".");
             long at;
             byte[] header;
             if (installed.Length == 1) {
                 at = installed[0].Key;
                 header = installed[0].Value;
                 CheckRuntime(at, header);
+                if (rule != null) {
+                    string digest = RuntimeDigest(output, at);
+                    if (digest == rule.Sha256) return at;
+                    if (!rule.Previous.Contains(digest))
+                        throw new IOException("No approved upgrade path for " + name + " with installed SHA-256 " + digest + ". No writes started.");
+                }
             } else {
+                if (rule != null && !rule.AllowMissing)
+                    throw new IOException("Required installed runtime is missing: " + name + ". No writes started.");
                 at = EmptyRuntimeSlot(output, headers, name);
                 uint previous = 0, next = U32(headers[0], 8), lba = (uint)(at / 512);
                 while (next != 0 && next < lba) {
@@ -455,12 +505,14 @@ namespace NexusUpdate {
                 if (!output.Read(at + offset, 4096).SequenceEqual(data)) {
                     // The PS1 volume holds only packaged program files. A pre-existing
                     // volume with different contents may contain user files.
-                    if (installed.Length == 1 && name == "PP.NEXUS.PSX")
+                    if (rule == null && installed.Length == 1 && name == RequiredRuntime.Psx)
                         throw new IOException("Existing PsxCore partition differs from the package. No changes were applied.");
                     output.Write(at + offset, data);
                 }
                 NexusInstall.Progress.Report("runtime",offset+4096,RuntimeBytes,message);
             }
+            if (rule != null && RuntimeDigest(output, at) != rule.Sha256)
+                throw new IOException("Staged runtime readback differs: " + name + ".");
             return at;
         }
 
@@ -525,6 +577,12 @@ namespace NexusUpdate {
                 foreach (Change c in order) {Match(target, c, true);NexusInstall.Progress.Report("verifying",verified+=4096,plan.ChangedBytes,"Reading back the written update…");}
                 NexusArchiveCapture.Reader.SurveySystem(target);
                 if (plan.Requirements != null) plan.Requirements.Verify(new Overlay(target), true);
+                if (plan.Requirements != null && plan.Requirements.Runtimes.Length != 0) {
+                    var disk = new Overlay(target);
+                    if (RuntimeDigest(disk, plan.RuntimeOffset.Value) != plan.Requirements.Runtimes[0].Sha256 ||
+                        RuntimeDigest(disk, plan.PsxCoreOffset.Value) != plan.Requirements.Runtimes[1].Sha256)
+                        throw new IOException("Installed runtime readback differs.");
+                }
                 else if (plan.RootLauncherUpdated) {
                     var root = new Ext2(new Overlay(target), LinuxRoot, LinuxRootBytes);
                     if (root.ContentSha256(root.Find(LauncherPath)) != SonyCurrentLauncher)

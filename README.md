@@ -100,7 +100,7 @@ exFAT volume in Orbit, choose **Import Media**, and choose your files. On the
 console, open **Movie Channel → Refresh Movies → HDD Movies**.
 
 **Stock Player PSM** is the default. It requires a Movie Channel build with
-exFAT PSM support. Converted clips are silent.
+exFAT PSM support. Soundtracks convert to 48 kHz stereo PCM.
 
 **Standard MP4** and **High Quality MP4** are experimental. Compatible MP4s
 can be copied as-is. High Quality targets 640×360 widescreen or 640×480 for 4:3.

@@ -72,7 +72,8 @@ async function readPackage(selectedImage,resources=path.join(process.resourcesPa
     throw new Error('A newer Nexus Manager is required for this package format.');
   if (doc?.format !== 'nexus-hdd-package' || ![1, 2, 3].includes(doc.version) ||
       (doc.version === 2 && !validRequirements(doc.required)) || (doc.version === 1 && doc.required !== undefined) ||
-      typeof doc.release !== 'string' || !/^[A-Za-z0-9][A-Za-z0-9._ -]{0,79}$/.test(doc.release) ||
+      typeof doc.release !== 'string' || !(doc.version === 3 ? /^[A-Za-z0-9][A-Za-z0-9._ \u2022-]{0,79}$/ :
+        /^[A-Za-z0-9][A-Za-z0-9._ -]{0,79}$/).test(doc.release) ||
       !validName(doc.system?.name, '.img') || !validDigest(doc.system.sha256) ||
       !validDigest(doc.system.bodySha256) || doc.system.bytes !== systemBytes ||
       !validName(doc.fresh?.name, '.bin') || doc.fresh.bytes !== metadataBytes ||

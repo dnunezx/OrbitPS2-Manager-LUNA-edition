@@ -8,6 +8,7 @@ const {Transform} = require('node:stream');
 const {createHash, randomUUID} = require('node:crypto');
 const path = require('node:path');
 const os = require('node:os');
+const {writePsmWithAudio}=require('./psm-audio.cjs');
 const exec = promisify(execFile);
 const inputs = ['-protocol_whitelist','file,pipe','-format_whitelist',
   'mov,matroska,webm,avi,mpeg,mpegts,mpegvideo,h264,hevc,asf,flv,ogg,mjpeg,dv,rm,3g2,3gp,mp4,m4a,mj2'];
@@ -52,8 +53,8 @@ async function inspect(tools,file,signal,quality='standard') {
   const fps=rate(video.avg_frame_rate);
   if (psm) {
     if (native && video.codec_name!=='mpeg2video') throw new Error('The PSM must contain MPEG-2 video.');
-    return {mode:native?'copy':'psm', label:native?'Ready to copy PSM':'Convert to PSM · picture only',
-      name:outputName(file,'.psm'),duration:Number.isFinite(duration)?duration:0,video,fps,preset,psm};
+    return {mode:native?'copy':'psm', label:native?'Ready to copy PSM':audio?'Convert to PSM with stereo audio':'Convert silent clip to PSM',
+      name:outputName(file,'.psm'),duration:Number.isFinite(duration)?duration:0,video,audio,fps,preset,psm};
   }
   const rotation=Number(video.tags?.rotate || 0) || (video.side_data_list || []).some(s=>Number(s.rotation));
   const suitable=video.codec_name==='mpeg4' && video.profile==='Simple Profile' && video.pix_fmt==='yuv420p' &&
@@ -121,8 +122,9 @@ async function convert(tools,file,target,info,signal,progress) {
   if (info.mode==='psm') {
     const frameRate=info.fps>=25 && info.fps<26?'25':'30000/1001';
     args.push('-vf',"scale=w='trunc(min(320,240*dar)/2)*2':h='trunc(min(240,320/dar)/2)*2',setsar=1,pad=320:240:(ow-iw)/2:(oh-ih)/2,fps="+frameRate,
-      '-an','-c:v','mpeg2video','-pix_fmt','yuv420p','-bf','0','-g','15','-b:v','1000k','-maxrate','1600k',
+      '-c:v','mpeg2video','-pix_fmt','yuv420p','-bf','0','-g','15','-b:v','1000k','-maxrate','1600k',
       '-bufsize','1835008','-f','vob');
+    if (info.audio) args.push('-c:a','pcm_dvd','-sample_fmt','s16','-af','aresample=48000:async=1:first_pts=0','-ar','48000','-ac','2');
   } else if (info.mode==='video') {
     const {width,height,videoKbps,maxKbps}=info.preset;
     const h=`min(min(ih,${height}),${width}/dar)`;
@@ -134,7 +136,7 @@ async function convert(tools,file,target,info,signal,progress) {
     args.push('-vf',filters.join(','),'-c:v','mpeg4','-pix_fmt','yuv420p','-bf','0','-g','15','-b:v',videoKbps+'k');
     if (maxKbps) args.push('-maxrate',maxKbps+'k','-bufsize',maxKbps+'k');
   } else args.push('-c:v','copy');
-  if (info.audio) {
+  if (info.audio && !info.psm) {
     if (info.mode==='remux') args.push('-c:a','copy');
     else args.push('-c:a','aac','-profile:a','aac_low','-ar','48000','-ac','2','-b:a','96k');
   }
@@ -162,6 +164,10 @@ async function wrapPsm(tools, stream, source, info, signal) {
   const header=psmHeader(path.basename(info.name,'.psm'),picture);
   if ((await fs.stat(stream)).size+header.length>0x7fffffff)
     throw new Error('PSM exceeds the stock player’s 2 GiB file limit.');
+  if (info.audio) {
+    await writePsmWithAudio(stream,source,header,signal);
+    return;
+  }
   async function* clip() {yield header; yield* createReadStream(stream);}
   await pipeline(clip(),createWriteStream(source,{flags:'wx'}),{signal});
 }
@@ -183,8 +189,9 @@ async function importVideo({tools,file,root,volumeId,signal,quality,progress=()=
       temp=await fs.mkdtemp(path.join(os.tmpdir(),'orbit-movie-'));
       source=path.join(temp,info.psm?'converted.psm':'converted.mp4');
       const videoKbps=info.preset.maxKbps ?? info.preset.videoKbps;
+      const audioKbps=info.psm && info.audio ? 1536 : 150;
       await space(temp,(info.mode==='video'||info.mode==='psm') && info.duration ?
-        info.duration*(videoKbps+150)*125*(info.psm?2:1) : (await fs.stat(file)).size);
+        info.duration*(videoKbps+audioKbps)*125*(info.psm?2:1) : (await fs.stat(file)).size);
       progress('Converting',0);
       if (info.psm) {
         const stream=path.join(temp,'video.mpg');
