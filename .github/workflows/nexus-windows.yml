@@ -3,7 +3,7 @@ name: Nexus Manager Windows
 on:
   workflow_dispatch:
   push:
-    branches: [nexus-manager-source]
+    branches: [nexus-manager-source, codex/release-v2.0.0-beta.1]
     paths-ignore: ['**/*.md']
 
 permissions:
