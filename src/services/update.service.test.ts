@@ -4,7 +4,8 @@ import { checkForUpdates as checkConfiguredUpdates, checkRepositoryForUpdates, i
 import PackageInfo from "../../package.json";
 
 const repository = "dnunezx/OrbitPS2-Manager-LUNA-edition";
-const CURRENT = PackageInfo.version;
+// These fixtures describe stable releases independently of the packaged build channel.
+const CURRENT = "1.2.3";
 const checkForUpdates = () => checkRepositoryForUpdates(repository, CURRENT);
 
 test("the LUNA fork keeps automatic update checks disabled", async () => {
