@@ -92,7 +92,7 @@ This project is derived from [OrbitPS2 Manager](https://github.com/Luden02/Orbit
 
 # 💻 Installation
 
-Grab the latest build from the [Releases](https://github.com/Luden02/OrbitPS2-Manager/releases) page.
+Download the latest Windows x64 build from the [OrbitPS2 Manager - LUNA Edition releases](https://github.com/dnunezx/OrbitPS2-Manager-LUNA-edition/releases/latest).
 
 On Arch Linux you can also use the [AUR binary](https://aur.archlinux.org/packages/orbitopl-toolbox-bin) or [AUR git](https://aur.archlinux.org/packages/orbitopl-toolbox-git) packages (thanks to u/m0tic).
 
