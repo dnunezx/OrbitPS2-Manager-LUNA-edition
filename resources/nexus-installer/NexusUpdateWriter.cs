@@ -13,6 +13,8 @@ namespace NexusUpdate {
         public string[] RemovedFiles;
         public long? RuntimeOffset;
         public long? PsxCoreOffset;
+        public string Ps1CatalogMarker;
+        public bool Ps1CatalogMarkerUnavailable;
         internal HashSet<long> ExistingHeaders;
         public bool KernelUpdated;
         internal string KernelSha256;
@@ -55,6 +57,30 @@ namespace NexusUpdate {
             { "/bn/nexus/vmc/create-preview.cap", "032c301ff02b8104cb1ae166dba13620b65f8d6db1c92253e44ad29c45c43045" },
             { "/bn/nexus/vmc/vmc-test.exfat", "3c3e6e82769a761a2916be19aa4e85e99b28d4a1f54aef1ba288e5027d936ff7" }
         };
+        // The PS1 catalog binds its saved game IDs to this volume marker.
+        public static string ReadPs1CatalogMarker(Stream installed) {
+            var disk = new Overlay(installed);
+            var dashboard = new Ext2(disk, Dashboard, DashboardBytes);
+            var entry = dashboard.Find("/bn/nexus/library/ps1/catalog.nxp");
+            if (entry == null) return null;
+            const int headerBytes = 104;
+            if (entry.Kind != 0x8000 || entry.Size < headerBytes || entry.Size > 524288)
+                throw new IOException("Invalid saved PS1 catalog.");
+            var catalog = dashboard.Content(entry);
+            byte[] checksum = catalog.Skip(72).Take(32).ToArray();
+            Array.Clear(catalog, 72, 32);
+            var boot = disk.Read(NexusInstall.DiskGeometry.GameOffset, 512);
+            using (var hash = SHA256.Create()) {
+                if (!checksum.SequenceEqual(hash.ComputeHash(catalog)) || Encoding.ASCII.GetString(catalog, 0, 8) != "NXPS1C01" ||
+                    U32(catalog, 8) != headerBytes || U32(catalog, 68) != catalog.Length - headerBytes ||
+                    BitConverter.ToUInt64(catalog, 32) != NexusInstall.DiskGeometry.GameOffset ||
+                    BitConverter.ToUInt64(catalog, 40) / 512 != BitConverter.ToUInt64(boot, 72) ||
+                    U32(catalog, 48) != U32(boot, 100))
+                    throw new IOException("Saved PS1 catalog does not match the existing games volume.");
+            }
+            var marker = catalog.Skip(52).Take(16).ToArray();
+            return marker.Any(value => value != 0) ? BitConverter.ToString(marker).Replace("-", "").ToLowerInvariant() : null;
+        }
         static uint U32(byte[] data, int at) { return BitConverter.ToUInt32(data, at); }
         static string Name(byte[] h) { return Encoding.ASCII.GetString(h, 16, 32).TrimEnd('\0'); }
         static string Hash(byte[] data) { using (var hash = SHA256.Create()) return BitConverter.ToString(hash.ComputeHash(data)).Replace("-", "").ToLowerInvariant(); }
@@ -662,6 +688,10 @@ namespace NexusInstall {
                     NexusArchiveCapture.Reader.SurveyInstalled(disk, diskBytes);
                     var plan = NexusUpdate.Engine.Build(source, disk, imageSha256, requirements);
                     if (inspect) return plan;
+                    if (plan.PsxCoreOffset.HasValue) {
+                        try { plan.Ps1CatalogMarker = NexusUpdate.Engine.ReadPs1CatalogMarker(disk); }
+                        catch (IOException) { plan.Ps1CatalogMarkerUnavailable = true; }
+                    }
                     Progress.Report("planning",1,1,"Ready to update. Installed files and write scope verified.");
                     Console.WriteLine("Applying " + plan.UpdatedFiles.Length + " program files" + (plan.KernelUpdated ? " and the LBA48 kernel" : "") +
                         " in " + plan.ChangedBytes + " changed bytes. Games, saves and catalogs are retained.");

@@ -89,11 +89,13 @@ This project is derived from [OrbitPS2 Manager](https://github.com/Luden02/Orbit
 
 # 💻 Installation
 
-Grab the latest build from the [Releases](https://github.com/Luden02/OrbitPS2-Manager/releases) page.
+Download the latest Windows x64 build from the [OrbitPS2 Manager - LUNA Edition releases](https://github.com/dnunezx/OrbitPS2-Manager-LUNA-edition/releases/latest).
 
 On Arch Linux you can also use the [AUR binary](https://aur.archlinux.org/packages/orbitopl-toolbox-bin) or [AUR git](https://aur.archlinux.org/packages/orbitopl-toolbox-git) packages (thanks to u/m0tic).
 
 ### 🪟 Windows
+
+Nexus Manager prepares `POPS/`, the volume marker, and missing shared PS1 virtual memory cards during installation from a standard signed RC8 package. To enable PS1 playback, put your own `POPS.ELF` and `IOPRP252.IMG` in `POPS/` at the root of the exFAT games partition.
 
 **Import Media** opens the Nexus Movie Channel importer. Mount the game's
 exFAT volume in Orbit, choose **Import Media**, and choose your files. On the

@@ -6,6 +6,7 @@ $ErrorActionPreference = 'Stop'
 $env:PSModulePath = (Join-Path $PSHOME 'Modules') + ';' + $env:PSModulePath
 . (Join-Path $PSScriptRoot 'Nexus-Gui-Bridge.ps1')
 . (Join-Path $PSScriptRoot 'Nexus-EngineEnvelope.ps1')
+. (Join-Path $PSScriptRoot 'Install-NexusPs1Support.ps1')
 $request = $null; $engine = $null; $lock = $null; $locked = $false; $requestLock = $null
 try {
     $requestLock = [IO.File]::Open($RequestPath, 'Open', 'Read', 'Read')
@@ -16,6 +17,7 @@ try {
     if (!$request.engineEnvelope) {
         if ($FileBackedTest) { throw 'File-backed preview requires a signed package engine.' }
         & (Join-Path $PSScriptRoot 'Run-Nexus-Gui-Job.ps1') -RequestPath $RequestPath -RequestSha256 $RequestSha256
+        Complete-NexusPs1Support $request $request.imagePath
         return
     }
     if ($FileBackedTest) {
@@ -79,6 +81,7 @@ try {
         }
         if (!(Test-Path -LiteralPath (Join-Path $request.folder 'result.json'))) { throw 'Package engine did not report a verified result.' }
     } finally { $childLock.Dispose() }
+    if (!$FileBackedTest) { Complete-NexusPs1Support $request $engine.image }
 } catch {
     if ($request) { WriteNexusGuiJson (Join-Path $request.folder 'result.json') @{id=$request.id;ok=$false;error=$_.Exception.Message} }
     throw

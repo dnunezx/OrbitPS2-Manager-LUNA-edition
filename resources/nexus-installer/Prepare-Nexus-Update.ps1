@@ -141,6 +141,8 @@ try {
             if ($requirements) { $status.required_components = $result.RequiredComponents }
             $status.runtime_offset = $result.RuntimeOffset
             $status.psxcore_offset = $result.PsxCoreOffset
+            $status.ps1_catalog_marker = $result.Ps1CatalogMarker
+            $status.ps1_catalog_marker_unavailable = $result.Ps1CatalogMarkerUnavailable
             $status.journal = Join-Path $folder 'changed-blocks.nxj'
         }
     }
