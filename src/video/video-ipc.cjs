@@ -3,7 +3,7 @@ const {app, BrowserWindow, dialog, ipcMain} = require('electron');
 const {pathToFileURL} = require('node:url');
 const {randomUUID} = require('node:crypto');
 const path = require('node:path');
-const {inspect,importVideo,checkedVolume,toolsAt} = require('./video-import.cjs');
+const {inspect,importVideo,generateMp4Covers,checkedVolume,toolsAt} = require('./video-import.cjs');
 const fs=require('node:fs');
 const bundled=app.isPackaged ? path.join(process.resourcesPath,'movie-tools') :
   path.resolve(__dirname,'../../../resources/movie-tools');
@@ -73,7 +73,17 @@ function registerVideoIpc() {
       const result=await importVideo({...row,tools:locateTools(),signal:controller.signal,progress:(phase,percent)=>{
         if (!event.sender.isDestroyed()) event.sender.send('orbit-video:progress',{token,phase,percent});
       }});
-      state.rows.delete(token); return result.name;
+      state.rows.delete(token); return {name:result.name,artworkWarning:result.artworkWarning};
+    } finally {state.job=null;}
+  });
+  ipcMain.handle('orbit-video:covers',async(event,root)=>{
+    const state=session(event);
+    if (state.job) throw new Error('A video job is running.');
+    const controller=new AbortController(); state.job=controller;
+    try {
+      const activeTools=locateTools();
+      const volumeId=await checkedVolume(activeTools,root,controller.signal);
+      return await generateMp4Covers({tools:activeTools,root,volumeId,signal:controller.signal});
     } finally {state.job=null;}
   });
   ipcMain.handle('orbit-video:cancel',event=>{session(event).job?.abort();});

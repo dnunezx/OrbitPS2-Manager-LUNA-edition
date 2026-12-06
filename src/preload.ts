@@ -425,6 +425,7 @@ if (process.platform === "win32") {
   contextBridge.exposeInMainWorld("orbitVideos", {
     pick: (root: string, quality: "standard" | "high" | "psm") => ipcRenderer.invoke("orbit-video:pick", root, quality),
     start: (token: string, root: string) => ipcRenderer.invoke("orbit-video:start", token, root),
+    generateCovers: (root: string) => ipcRenderer.invoke("orbit-video:covers", root),
     cancel: () => ipcRenderer.invoke("orbit-video:cancel"),
     onProgress: (callback: (progress: unknown) => void) => {
       const receive = (_event: Electron.IpcRendererEvent, progress: unknown) => callback(progress);

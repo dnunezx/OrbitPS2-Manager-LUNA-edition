@@ -2,11 +2,15 @@ import {Component, Input, OnDestroy, signal} from '@angular/core';
 
 interface Row {token?: string; name: string; label?: string; error?: string; complete?: boolean;}
 interface Progress {token: string; phase: string; percent: number|null;}
+interface CoverResult {created:number; upToDate:number; failed:number; firstError:string; cancelled:boolean;}
 type VideoQuality = 'standard' | 'high' | 'psm';
 declare global {
   interface Window {
     orbitVideos: {
-      pick(root:string,quality:VideoQuality):Promise<Row[]|null>; start(token:string,root:string):Promise<string>; cancel():Promise<void>;
+      pick(root:string,quality:VideoQuality):Promise<Row[]|null>;
+      start(token:string,root:string):Promise<{name:string;artworkWarning?:string}>;
+      generateCovers(root:string):Promise<CoverResult>;
+      cancel():Promise<void>;
       onProgress(fn:(p:Progress)=>void):()=>void;
     };
   }
@@ -26,6 +30,7 @@ declare global {
       </select>
     </label>
     <button class="btn btn-outline" [disabled]="busy()" (click)="pick()">Choose videos…</button>
+    <button class="btn btn-outline" [disabled]="busy()" (click)="generateCovers()">Generate MP4 covers</button>
   </div>
   @if (quality === 'high') {
     <p class="mt-2 text-sm">Targets 640×360 for widescreen and 640×480 for 4:3.</p>
@@ -42,9 +47,9 @@ declare global {
   @if (rows().length) {
     <div class="mt-4 flex gap-3">
       <button class="btn btn-primary" [disabled]="busy() || !ready" (click)="start()">Import to Movies</button>
-      @if (busy()) { <button class="btn btn-outline" (click)="cancel()">Cancel</button> }
     </div>
   }
+  @if (busy()) { <button class="btn btn-outline mt-4" (click)="cancel()">Cancel</button> }
 </section>`})
 export class VideoImportComponent implements OnDestroy {
   @Input({required:true}) root!:string;
@@ -76,14 +81,27 @@ export class VideoImportComponent implements OnDestroy {
         if(this.stopped) break;
         if(!row.token || row.error || row.complete) continue;
         try {
-          const name=await window.orbitVideos.start(row.token,this.root);
-          this.rows.update(rows=>rows.map(r=>r.token===row.token ? {...r,complete:true,label:'Imported as '+name} : r)); count++;
+          const result=await window.orbitVideos.start(row.token,this.root);
+          const label='Imported as '+result.name;
+          const error=result.artworkWarning ? 'Cover unavailable · '+result.artworkWarning : undefined;
+          this.rows.update(rows=>rows.map(r=>r.token===row.token ? {...r,complete:true,label,error} : r)); count++;
         } catch(e) {
           this.rows.update(rows=>rows.map(r=>r.token===row.token ? {...r,error:this.stopped?'Cancelled':String(e)} : r));
         }
       }
       this.message.set((this.stopped?'Cancelled. ':'')+count+' imported.'+(count?' On your PS2, open Movie Channel → Refresh Movies → HDD Movies.':''));
     } finally {this.busy.set(false);}
+  }
+  async generateCovers() {
+    this.busy.set(true); this.message.set('Generating covers for MP4s on the drive…');
+    try {
+      const result=await window.orbitVideos.generateCovers(this.root);
+      const status=[result.created+' generated',result.upToDate+' up to date'];
+      if(result.failed) status.push(result.failed+' failed. '+result.firstError);
+      this.message.set((result.cancelled?'Cancelled. ':'')+status.join(' · ')+
+        (result.created?' Run Refresh Movies on your PS2.':''));
+    } catch(e) {this.message.set(String(e));}
+    finally {this.busy.set(false);}
   }
   cancel(){this.stopped=true; void window.orbitVideos.cancel().catch(()=>{});}
   ngOnDestroy(){if(this.busy()) this.cancel(); this.off();}

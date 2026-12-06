@@ -9,6 +9,7 @@ const {createHash, randomUUID} = require('node:crypto');
 const path = require('node:path');
 const os = require('node:os');
 const {writePsmWithAudio}=require('./psm-audio.cjs');
+const {applyPaletteSync, buildPaletteSync, utils}=require('image-q');
 const exec = promisify(execFile);
 const inputs = ['-protocol_whitelist','file,pipe','-format_whitelist',
   'mov,matroska,webm,avi,mpeg,mpegts,mpegvideo,h264,hevc,asf,flv,ogg,mjpeg,dv,rm,3g2,3gp,mp4,m4a,mj2'];
@@ -19,6 +20,20 @@ const presets = {
   psm: {width:320, height:240, videoKbps:1000, maxKbps:1600}
 };
 const psmHeaderBytes = 66768;
+const coverSuffix = '.nxcover';
+const coverHeaderBytes = psmHeaderBytes;
+const coverTrailerBytes = 20;
+const coverPixelsAt = 208;
+const crcTable = Uint32Array.from({length:256},(_,index)=>{
+  let value=index;
+  for(let bit=0;bit<8;bit++) value=(value>>>1) ^ (0xedb88320 & -(value&1));
+  return value;
+});
+function crc32(buffer) {
+  let crc=0xffffffff;
+  for (const byte of buffer) crc=(crc>>>8)^crcTable[(crc^byte)&255];
+  return (crc^0xffffffff)>>>0;
+}
 const rate = s => {const [n,d] = String(s).split('/').map(Number); return d ? n/d : 0;};
 
 function toolsAt(dir) {
@@ -85,7 +100,7 @@ async function isPsm(file) {
   } finally {await handle.close();}
 }
 
-function psmHeader(title, picture) {
+function psmHeader(title, picture, colors) {
   const header=Buffer.alloc(psmHeaderBytes);
   header.write('PS2S'); header.writeUInt16LE(0x100,4);
   header.writeUInt32LE(header.length,8); header.writeUInt32LE(4,12);
@@ -101,9 +116,11 @@ function psmHeader(title, picture) {
   header.writeBigUInt64LE(0x0000000221300000n,184);
   header.writeUInt16LE(0x026c,192);
   picture.copy(header,208);
+  // TIM2's indexed CLUT swaps bits 3 and 4 in the palette address.
   for (let i=0;i<256;i++) {
     const index=(i&~24)|((i&8)<<1)|((i&16)>>1);
-    header.writeUInt32LE((0x80000000 + i*0x010101)>>>0,65744+index*4);
+    const {r,g,b}=colors[i] ?? {r:0,g:0,b:0};
+    header.set([r,g,b,0x80],65744+index*4);
   }
   return header;
 }
@@ -157,11 +174,26 @@ async function convert(tools,file,target,info,signal,progress) {
   });
 }
 
-async function wrapPsm(tools, stream, source, info, signal) {
-  const {stdout:picture}=await exec(tools.ffmpeg,['-nostdin','-v','error',...inputs,'-i',stream,'-frames:v','1',
-    '-vf','scale=256:256,format=gray','-f','rawvideo','pipe:1'],{windowsHide:true,signal,encoding:'buffer',maxBuffer:128*1024});
-  if (picture.length!==65536) throw new Error('Could not create the PSM thumbnail.');
-  const header=psmHeader(path.basename(info.name,'.psm'),picture);
+async function movieThumbnail(tools, file, title, stream, duration, signal) {
+  const fit = "scale=w='max(1,round(min(256,256*dar)))':h='max(1,round(min(256,256/dar)))',setsar=1,pad=256:256:(ow-iw)/2:(oh-ih)/2";
+  const extract = async seconds => (await exec(tools.ffmpeg,[
+    '-nostdin','-v','error',...inputs,...(seconds>0?['-ss',String(seconds)]:[]),
+    '-i',file,'-map',stream,'-frames:v','1','-vf',fit,'-pix_fmt','rgba','-f','rawvideo','pipe:1',
+  ],{windowsHide:true,signal,encoding:'buffer',maxBuffer:512*1024})).stdout;
+  const seconds = Math.min(5, Math.max(0, duration*0.1));
+  let rgba = await extract(seconds);
+  if (!rgba.length && seconds>0) rgba = await extract(0);
+  if (rgba.length!==256*256*4) throw new Error('Could not extract a video frame for the thumbnail.');
+  signal?.throwIfAborted();
+  const frame = utils.PointContainer.fromUint8Array(rgba,256,256);
+  const palette = buildPaletteSync([frame],{paletteQuantization:'wuquant',colors:256});
+  const colors = palette.getPointContainer().getPointArray();
+  const indices = new Map(colors.map((color,index)=>[color.uint32,index]));
+  const reduced = applyPaletteSync(frame,palette,{imageQuantization:'nearest'}).getPointArray();
+  return psmHeader(title,Buffer.from(reduced.map(pixel=>indices.get(pixel.uint32))),colors);
+}
+
+async function wrapPsm(tools, stream, source, header, info, signal) {
   if ((await fs.stat(stream)).size+header.length>0x7fffffff)
     throw new Error('PSM exceeds the stock player’s 2 GiB file limit.');
   if (info.audio) {
@@ -171,15 +203,126 @@ async function wrapPsm(tools, stream, source, info, signal) {
   async function* clip() {yield header; yield* createReadStream(stream);}
   await pipeline(clip(),createWriteStream(source,{flags:'wx'}),{signal});
 }
+async function movieFolder(root, create) {
+  const movies = path.join(root,'Movies');
+  if (create) await fs.mkdir(movies,{recursive:true});
+  const info=await fs.lstat(movies);
+  const realRoot=await fs.realpath(root);
+  if (!info.isDirectory() || info.isSymbolicLink() ||
+      path.dirname(await fs.realpath(movies)).toLowerCase()!==realRoot.toLowerCase())
+    throw new Error('Movies must be an ordinary folder on the selected volume.');
+  return movies;
+}
+
+async function movieBinding(file) {
+  const source=await fs.open(file,'r');
+  try {
+    const {size,mtimeMs}=await source.stat();
+    const prefix=Buffer.alloc(Math.min(size,4096));
+    const {bytesRead}=await source.read(prefix,0,prefix.length,0);
+    if (!size || bytesRead!==prefix.length) throw new Error('The video changed while reading its cover.');
+    return {size,mtimeMs,crc:crc32(prefix)};
+  } finally { await source.close(); }
+}
+
+function coverMatches(data, binding) {
+  const trailer=coverHeaderBytes;
+  return data?.length===coverHeaderBytes+coverTrailerBytes &&
+    data.toString('ascii',trailer,trailer+4)==='NXC1' &&
+    data.readBigUInt64LE(trailer+4)===BigInt(binding.size) &&
+    data.readUInt32LE(trailer+12)===binding.crc &&
+    data.readUInt32LE(trailer+16)===crc32(data.subarray(coverPixelsAt,trailer));
+}
+
+async function readCover(cover) {
+  const info=await fs.lstat(cover).catch(error=>{if(error.code!=='ENOENT') throw error;});
+  if (!info) return;
+  if (!info.isFile() || info.isSymbolicLink()) throw new Error('The movie cover path is not a regular file.');
+  if (info.size===coverHeaderBytes+coverTrailerBytes) return fs.readFile(cover);
+}
+
+async function mp4Cover(tools,file,title,duration,binding,signal) {
+  const header=await movieThumbnail(tools,file,title,'0:V:0',duration,signal);
+  const trailer=Buffer.alloc(coverTrailerBytes);
+  trailer.write('NXC1');
+  trailer.writeBigUInt64LE(BigInt(binding.size),4);
+  trailer.writeUInt32LE(binding.crc,12);
+  trailer.writeUInt32LE(crc32(header.subarray(coverPixelsAt)),16);
+  return Buffer.concat([header,trailer]);
+}
+
+async function publishCover(cover,data,check) {
+  const temp=path.join(path.dirname(cover),'.orbit-'+randomUUID()+'.partial');
+  await check();
+  const handle=await fs.open(temp,'wx');
+  try {
+    try { await handle.writeFile(data); await handle.sync(); }
+    finally { await handle.close(); }
+    await check();
+    await fs.rename(temp,cover);
+  } finally {
+    if (await check(false).then(()=>true,()=>false)) await fs.unlink(temp).catch(()=>{});
+  }
+}
+
+function volumeCheck(tools,root,volumeId,signal,volume) {
+  return async (cancellable=true)=>{
+    if (cancellable) signal?.throwIfAborted();
+    if (await volume(tools,root,cancellable?signal:undefined)!==volumeId)
+      throw new Error('The selected game volume changed.');
+  };
+}
+
+async function generateMp4Covers({tools,root,volumeId,signal,volume=checkedVolume}) {
+  const check=volumeCheck(tools,root,volumeId,signal,volume);
+  await check();
+  const movies=await movieFolder(root,false);
+  const result={created:0,upToDate:0,failed:0,firstError:'',cancelled:false};
+  async function visit(folder) {
+    await check();
+    for (const entry of await fs.readdir(folder,{withFileTypes:true})) {
+      signal?.throwIfAborted();
+      const file=path.join(folder,entry.name);
+      if (entry.isDirectory()&&!entry.isSymbolicLink()) {
+        if (path.dirname(await fs.realpath(file)).toLowerCase()===(await fs.realpath(folder)).toLowerCase())
+          await visit(file);
+      } else if (entry.isFile() && /\.mp4$/i.test(entry.name)) {
+        try {
+          const relative=path.relative(movies,file).split(path.sep).join('/');
+          if (Buffer.byteLength('Movies/'+relative)>=192) throw new Error('Shorten this movie path.');
+          const cover=file+coverSuffix;
+          const binding=await movieBinding(file);
+          if (coverMatches(await readCover(cover),binding)) { result.upToDate++; continue; }
+          const duration=Number(await run(tools.ffprobe,[
+            '-v','error',...inputs,'-show_entries','format=duration','-of','default=nw=1:nk=1',file,
+          ],signal))||0;
+          const data=await mp4Cover(tools,file,entry.name,duration,binding,signal);
+          const current=await movieBinding(file);
+          if (current.size!==binding.size || current.mtimeMs!==binding.mtimeMs || current.crc!==binding.crc)
+            throw new Error('The video changed while creating its cover.');
+          await publishCover(cover,data,check);
+          result.created++;
+        } catch (error) {
+          await check();
+          result.failed++;
+          if (!result.firstError) result.firstError=entry.name+' · '+error.message;
+        }
+      }
+    }
+  }
+  try { await visit(movies); }
+  catch (error) {
+    if (!signal?.aborted) throw error;
+    result.cancelled=true;
+  }
+  return result;
+}
+
 async function importVideo({tools,file,root,volumeId,signal,quality,progress=()=>{},volume=checkedVolume}) {
-  const check=async()=>{signal?.throwIfAborted(); if(await volume(tools,root,signal)!==volumeId) throw new Error('The selected game volume changed.');};
+  const check=volumeCheck(tools,root,volumeId,signal,volume);
   await check();
   const info=await inspect(tools,file,signal,quality);
-  const movies=path.join(root,'Movies');
-  await fs.mkdir(movies,{recursive:true});
-  const realRoot=await fs.realpath(root);
-  if ((await fs.lstat(movies)).isSymbolicLink() || path.dirname(await fs.realpath(movies)).toLowerCase()!==realRoot.toLowerCase())
-    throw new Error('Movies must be an ordinary folder on the selected volume.');
+  const movies=await movieFolder(root,true);
   const dest=path.join(movies,info.name);
   if ((await fs.readdir(movies)).some(n=>n.toLowerCase()===info.name.toLowerCase())) throw new Error(info.name+' already exists. Rename the source to keep both.');
   let temp, staged, stagedCreated=false;
@@ -196,7 +339,9 @@ async function importVideo({tools,file,root,volumeId,signal,quality,progress=()=
       if (info.psm) {
         const stream=path.join(temp,'video.mpg');
         await convert(tools,file,stream,info,signal,progress);
-        await wrapPsm(tools,stream,source,info,signal);
+        const header = await movieThumbnail(tools,file,path.basename(info.name,'.psm'),
+          '0:'+info.video.index,info.duration,signal);
+        await wrapPsm(tools,stream,source,header,info,signal);
       } else await convert(tools,file,source,info,signal,progress);
     }
     await check();
@@ -221,14 +366,31 @@ async function importVideo({tools,file,root,volumeId,signal,quality,progress=()=
       throw new Error('The finished file did not pass the Movie Channel format check.');
     await run(tools.ffmpeg,['-nostdin','-v','error','-xerror',...(info.psm?psmInput:inputs),
       '-i',staged,'-map','0:v:0',...(info.psm?[]:['-map','0:a:0?']),'-f','null','-'],signal);
+    let cover, artworkWarning;
+    if (!info.psm) {
+      progress('Generating cover',null);
+      try {
+        const binding=await movieBinding(staged);
+        cover=await mp4Cover(tools,staged,info.name,info.duration,binding,signal);
+      } catch (error) {
+        signal?.throwIfAborted();
+        artworkWarning=error.message;
+      }
+    }
     await check();
     // Once publication starts, finish it even if Cancel is pressed.
     await run(tools.helper,['publish',staged,dest]);
     stagedCreated=false;
-    return {name:info.name,mode:info.mode,bytes,sha256:hash.digest('hex')};
+    if (cover) {
+      try {
+        await readCover(dest+coverSuffix);
+        await publishCover(dest+coverSuffix,cover,()=>check(false));
+      } catch (error) { artworkWarning=error.message; }
+    }
+    return {name:info.name,mode:info.mode,bytes,sha256:hash.digest('hex'),artworkWarning};
   } finally {
     if (stagedCreated && await volume(tools,root).catch(()=>null)===volumeId) await fs.unlink(staged).catch(()=>{});
     if (temp) await fs.rm(temp,{recursive:true,force:true});
   }
 }
-module.exports={inspect,importVideo,checkedVolume,toolsAt};
+module.exports={inspect,importVideo,generateMp4Covers,checkedVolume,toolsAt};
