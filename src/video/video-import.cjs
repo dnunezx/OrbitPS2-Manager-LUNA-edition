@@ -17,7 +17,7 @@ const labels = {copy:'Ready to copy', remux:'Repackage as MP4', audio:'Convert a
 const presets = {
   standard: {width:320, height:240, videoKbps:650},
   high: {width:640, height:480, videoKbps:1500, maxKbps:2000},
-  psm: {width:320, height:240, videoKbps:1000, maxKbps:1600}
+  psm: {width:640, height:480, videoKbps:1000, maxKbps:1600}
 };
 const psmHeaderBytes = 66768;
 const coverSuffix = '.nxcover';
@@ -138,7 +138,9 @@ async function convert(tools,file,target,info,signal,progress) {
   if (info.audio) args.push('-map','0:'+info.audio.index);
   if (info.mode==='psm') {
     const frameRate=info.fps>=25 && info.fps<26?'25':'30000/1001';
-    args.push('-vf',"scale=w='trunc(min(320,240*dar)/2)*2':h='trunc(min(240,320/dar)/2)*2',setsar=1,pad=320:240:(ow-iw)/2:(oh-ih)/2,fps="+frameRate,
+    const {width,height}=info.preset;
+    const frameFit = `scale=w='trunc(min(${width},${height}*dar)/2)*2':h='trunc(min(${height},${width}/dar)/2)*2',setsar=1,pad=${width}:${height}:(ow-iw)/2:(oh-ih)/2`;
+    args.push('-vf',`${frameFit},fps=${frameRate}`,
       '-c:v','mpeg2video','-pix_fmt','yuv420p','-bf','0','-g','15','-b:v','1000k','-maxrate','1600k',
       '-bufsize','1835008','-f','vob');
     if (info.audio) args.push('-c:a','pcm_dvd','-sample_fmt','s16','-af','aresample=48000:async=1:first_pts=0','-ar','48000','-ac','2');
