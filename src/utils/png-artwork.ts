@@ -100,6 +100,24 @@ export function readPngInfo(buffer: Buffer): PngInfo {
   return parsePng(buffer).info;
 }
 
+export function validateArtworkPng(buffer: Buffer, system: ArtworkSystem, saveType: string) {
+  const expected = ARTWORK_DIMENSIONS[system][saveType.toUpperCase()];
+  const failures: string[] = [];
+  try {
+    const info = readPngInfo(buffer);
+    if (info.bitDepth !== 8 || info.colorType !== 3) {
+      failures.push(`not an 8-bit indexed PNG (bit depth ${info.bitDepth}, color type ${info.colorType})`);
+    }
+    if (info.interlace !== 0) failures.push("interlaced PNGs are not supported by OPL");
+    if (expected && (info.width !== expected.width || info.height !== expected.height)) {
+      failures.push(`${info.width}x${info.height} instead of expected ${expected.width}x${expected.height}`);
+    }
+  } catch (error) {
+    failures.push(error instanceof Error ? error.message : "unreadable PNG");
+  }
+  return { expected, failures };
+}
+
 function channelsForColorType(colorType: number): number {
   switch (colorType) {
     case 0:

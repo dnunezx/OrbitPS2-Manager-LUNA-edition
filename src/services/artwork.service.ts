@@ -7,7 +7,7 @@ import { createLogger, formatBytes } from "../logger";
 import { fillGameMetadata } from "./game-metadata.service";
 import { ensureChildDirectory } from "../utils/safe-install";
 import { artRemoteFileNames, artSlotFileNames } from "./artwork-filenames";
-import { normalizeArtworkPng, readPngInfo } from "../utils/png-artwork";
+import { normalizeArtworkPng, readPngInfo, validateArtworkPng } from "../utils/png-artwork";
 import { downloadArchiveDiscIcon, downloadPs1DiscIcon } from "./disc-artwork.service";
 import { artFileForType, DEFAULT_ARTWORK_TYPES, PSBBN_ART_SIZES, type PsbbnArtSize } from "../shared/artwork-options";
 
@@ -80,9 +80,8 @@ async function loadPs1DiscIcon(gameId: string) {
   }
 }
 
-function requireNativeDiscIcon(buffer: Buffer): void {
-  const { width, height, bitDepth, colorType, interlace } = readPngInfo(buffer);
-  if (width !== 128 || height !== 128 || bitDepth !== 8 || colorType !== 3 || interlace !== 0) {
+function requireNativeDiscIcon(buffer: Buffer, system: "PS1" | "PS2"): void {
+  if (validateArtworkPng(buffer, system, "ICO").failures.length > 0) {
     throw new Error("Disc scan must be a native 128×128 indexed PNG for OPL.");
   }
 }
@@ -128,7 +127,7 @@ async function downloadBuffer(url: string, fileName: string): Promise<Buffer> {
  *   variants of the family, so a bulk run still fills `SCR`/`SCR2`/`BG` for a
  *   game whose database holds only, say, `SCR_05`.
  *
- * A remote file is downloaded at most once per call: whichever type claims it
+ * A remote file is downloaded at most once per destination folder: whichever type claims it
  * first keeps it and every later type drops it from its candidates. Without that
  * a game whose database holds a single indexed variant would fill each slot from
  * the same image — `SCR_05` landing in both `SCR` and `SCR2`, overwriting a real
@@ -153,11 +152,7 @@ export async function downloadArtByGameId(
   const downloader = typeof downloaderOrPreserve === "function" ? downloaderOrPreserve : downloadBuffer;
   const preserveExisting = downloaderOrPreserve === true;
   const baseUrl = `https://raw.githubusercontent.com/Luden02/psx-ps2-opl-art-database/refs/heads/main/${system}`;
-  // Older callers may still request SCROLL. Both views now use the OPL logo.
-  const requestedTypes = (artTypes ?? DEFAULT_ARTWORK_TYPES[system]).map((type) =>
-    type === "SCROLL" ? "LGO" : type,
-  );
-  const types = requestedTypes.filter((type, index) => type !== "LGO" || requestedTypes.indexOf(type) === index);
+  const types = artTypes ?? DEFAULT_ARTWORK_TYPES[system];
   const results: any[] = [];
   const localName = saveAsName || gameId;
   const metadataTask = downloader === downloadBuffer
@@ -165,6 +160,7 @@ export async function downloadArtByGameId(
       .catch((error) => [{ gameId, success: false, message: String(error) }])
     : Promise.resolve([]);
   const claimed = new Set<string>();
+  const claimedScroll = new Set<string>();
 
   log.info(
     `Downloading ${system} artwork for ${gameId} (${types.join(", ")}) into ${dirPath}`
@@ -175,9 +171,9 @@ export async function downloadArtByGameId(
   // is the first thing to find the folder missing.
   try {
     await fs.mkdir(dirPath, { recursive: true });
-    if (types.includes("PSBBN")) {
-      if (preserveExisting) await ensureChildDirectory(dirPath, "PSBBN");
-      else await fs.mkdir(path.join(dirPath, "PSBBN"), { recursive: true });
+    for (const folder of ["PSBBN", "SCROLL"].filter((type) => types.includes(type))) {
+      if (preserveExisting) await ensureChildDirectory(dirPath, folder);
+      else await fs.mkdir(path.join(dirPath, folder), { recursive: true });
     }
   } catch (err: any) {
     const message = `Could not create artwork folder ${dirPath}: ${err.message}`;
@@ -191,15 +187,20 @@ export async function downloadArtByGameId(
 
   for (const type of types) {
     const isPsbbn = type === "PSBBN";
+    // An explicit SCROLL request preserves the legacy destination. Orbit's
+    // current picker and import defaults share the title-ID LGO file.
+    const legacyScroll = type === "SCROLL";
+    const remoteType = legacyScroll ? "LGO" : type;
+    const claimedFiles = legacyScroll ? claimedScroll : claimed;
     // OPL only reads the base asset file, so an indexed code (e.g. `SCR_05`)
     // is fetched by code but written under the base name it maps to. The
     // jacket and shared logo have fixed filenames.
-    const saveType = isPsbbn || type === "LGO" ? type : (saveAsByType?.[type] ?? type);
+    const saveType = isPsbbn || remoteType === "LGO" ? remoteType : (saveAsByType?.[type] ?? type);
     const fileNames = isPsbbn
       ? [`${gameId}.png`]
       : wideSlotFallback
-        ? artSlotFileNames(gameId, type, claimed)
-        : artRemoteFileNames(gameId, type, claimed);
+        ? artSlotFileNames(gameId, remoteType, claimedFiles)
+        : artRemoteFileNames(gameId, remoteType, claimedFiles);
     const isDiscIcon = type === "ICO" && saveType === "ICO";
     const ps1Scan = system === "PS1" && isDiscIcon && fileNames.length && downloader === downloadBuffer
       ? await loadPs1DiscIcon(gameId)
@@ -214,7 +215,10 @@ export async function downloadArtByGameId(
         standard,
       ];
     });
-    const savePath = path.join(dirPath, artFileForType(type, localName, saveType, gameId));
+    const relativePath = legacyScroll
+      ? path.join("SCROLL", `${localName}_LGO.png`)
+      : artFileForType(type, localName, saveType, gameId);
+    const savePath = path.join(dirPath, relativePath);
     let lastUrl = "";
     let lastError: Error | null = null;
     let saved = false;
@@ -252,7 +256,7 @@ export async function downloadArtByGameId(
         // Custom downloaders are the unit-test seam for URL/fallback behavior
         // and may return sentinel bytes rather than image data. Production uses
         // downloadBuffer and normalizes real database PNGs before disk writes.
-        if (discScan) requireNativeDiscIcon(buffer);
+        if (discScan) requireNativeDiscIcon(buffer, system);
         if (type === "PSBBN" && psbbnSize === PSBBN_ART_SIZES.compact) {
           readPngInfo(buffer);
           outputBuffer = squareArtworkPng(nativeImage.createFromBuffer(buffer), psbbnSize);
@@ -300,7 +304,7 @@ export async function downloadArtByGameId(
         url,
         savedPath: savePath,
       });
-      claimed.add(fileName);
+      claimedFiles.add(fileName);
       saved = true;
       break;
     }
@@ -347,7 +351,7 @@ async function highResolutionDiscIconEntry(gameId: string, system: "PS1" | "PS2"
   for (const url of highResolutionDiscIconUrls(gameId)) {
     try {
       const buffer = await downloadArchiveDiscIcon(url);
-      requireNativeDiscIcon(buffer);
+      requireNativeDiscIcon(buffer, system);
       return { type: "ICO", fileName, downloadUrl: `data:image/png;base64,${buffer.toString("base64")}` };
     } catch (err: any) {
       log.verbose(`Disc scan preview unavailable for ${gameId}: ${err.message}`);
@@ -408,10 +412,25 @@ export async function listAvailableArt(
   const oplEntries = discIcon
     ? [...opl.data.filter((art) => art.type.toUpperCase() !== "ICO"), discIcon]
     : opl.data;
-  const data = psbbn ? [...oplEntries, psbbn] : oplEntries;
+  const data = withLunaArt(oplEntries, psbbn, { includeLegacyScroll: false });
   // Keeps the "nothing available yet" message the OPL listing produced.
   if (data.length === 0) return opl;
   return { success: true, data };
+}
+
+/** Combines the catalogs and preserves the legacy Scroll entry for older callers. */
+export function withLunaArt(
+  oplEntries: AvailableArtEntry[],
+  psbbn: AvailableArtEntry | null,
+  { includeLegacyScroll = true } = {},
+): AvailableArtEntry[] {
+  const data = [...oplEntries];
+  if (includeLegacyScroll) {
+    const logo = oplEntries.find((entry) => entry.type.toUpperCase() === "LGO");
+    if (logo) data.push({ ...logo, type: "SCROLL" });
+  }
+  if (psbbn) data.push(psbbn);
+  return data;
 }
 
 async function listOplArt(
