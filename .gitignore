@@ -113,3 +113,6 @@ resources/redumper/
 docs/_site/
 docs/.jekyll-cache/
 docs/.jekyll-metadata
+
+# Local packaging inputs for Nexus PS1 support
+/resources/nexus-installer/ps1-assets/

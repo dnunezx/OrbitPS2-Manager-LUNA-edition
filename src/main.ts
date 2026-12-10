@@ -35,7 +35,7 @@ function createWindow() {
     height: size.minHeight,
     minWidth: size.minWidth,
     minHeight: size.minHeight,
-    title: `Nexus Manager (${PackageInfo.version})`,
+    title: `OrbitPS2 Manager - LUNA Edition (${PackageInfo.version})`,
     icon: path.join(__dirname, "assets", "applogo", "icon_512x512.png"),
     frame: isMac,
     webPreferences: {
@@ -86,7 +86,7 @@ function createWindow() {
     Menu.setApplicationMenu(
       Menu.buildFromTemplate([
         {
-          label: "Nexus Manager",
+          label: "OrbitPS2 Manager - LUNA Edition",
           submenu: [
             {
               label: "Quit",
@@ -143,7 +143,7 @@ function createWindow() {
   };
 
   log.info(
-    `Launching Nexus Manager v${PackageInfo.version} (${
+    `Launching OrbitPS2 Manager - LUNA Edition v${PackageInfo.version} (${
       serve ? "dev/serve" : "packaged"
     } mode) on ${process.platform}`
   );

@@ -66,7 +66,6 @@ or caught failure. A process kill or device removal can leave staging or an
 incomplete FAT copy; no unverified result is reported as successful, and
 unrelated directories are never swept automatically.
 
-Existing POPStarter and POPSLoader naming/launcher conventions remain in
 their respective modes; imports now report collisions instead of replacing
 existing files. Original game sources remain intact in every PS1 mode.
 

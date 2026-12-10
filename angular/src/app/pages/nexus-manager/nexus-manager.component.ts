@@ -1,37 +1,13 @@
 // SPDX-License-Identifier: GPL-3.0-only
 import { Component, computed, inject, Injectable, signal } from '@angular/core';
 import { LucideAngularModule } from 'lucide-angular';
-interface Layout { systemBytes: number; reservationBytes: number; gamesBytes: number; }
-interface SelectedImage { image: string; release: string; diskBytes: number; layout: Layout; languages?: {code: string; label: string}[]; languagePack?: boolean; }
-interface Drive {
-  token: string; number: number; model: string; serial: string; bytes: number; layout: string; partitions: number; offline: boolean;
-  logicalSectorBytes: number; physicalSectorBytes: number; updateEligible: boolean; freshEligible: boolean;
-  updateReasons: string[]; freshReasons: string[];
-  storage: { reservationBytes: number; gamesBytes: number; usedBytes: number | null; freeBytes: number | null } | null;
-}
-interface JobProgress {
-  jobId: string; phase: string; message: string; percent: number | null; done?: number; total?: number; unit?: string;
-  ok?: boolean; error?: string; warning?: string; rollbackVerified?: boolean; diskOffline?: boolean | null; receipt?: string;
-}
-declare global {
-  interface Window {
-    nexusManagerAPI?: {
-      chooseImage(): Promise<SelectedImage | null>;
-      chooseLanguagePack(): Promise<{name: string} | null>;
-      removeLanguagePack(): Promise<void>;
-      listDrives(): Promise<Drive[]>;
-      startJob(token: string, mode: 'update' | 'fresh', confirmation: string, language?: string): Promise<JobProgress>;
-      onJobProgress(callback: (progress: JobProgress) => void): () => void;
-      openLog(id: string): Promise<void>;
-    };
-  }
-}
+
 @Injectable({ providedIn: 'root' })
 export class NexusManagerState {
   private readonly api = window.nexusManagerAPI!;
   readonly mode = signal<'update' | 'fresh'>('update');
-  readonly selected = signal<SelectedImage | null>(null);
-  readonly drives = signal<Drive[]>([]);
+  readonly selected = signal<NexusSelectedImage | null>(null);
+  readonly drives = signal<NexusDrive[]>([]);
   readonly token = signal('');
   readonly confirmation = signal('');
   readonly language = signal('');
@@ -40,7 +16,7 @@ export class NexusManagerState {
   readonly listing = signal(false);
   readonly running = signal(false);
   readonly error = signal('');
-  readonly progress = signal<JobProgress | null>(null);
+  readonly progress = signal<NexusJobProgress | null>(null);
   readonly drive = computed(() => this.drives().find(d => d.token === this.token()) ?? null);
   readonly locked = computed(() => this.choosing() || this.listing() || this.running());
   readonly canStart = computed(() => {
@@ -63,8 +39,8 @@ export class NexusManagerState {
     return { bytes, reserved, games, used, free, reservedPercent: reserved / bytes * 100, gamesPercent, usedPercent,
       fresh, systemBytes: image.layout.systemBytes };
   });
-  eligible(drive: Drive) { return this.mode() === 'update' ? drive.updateEligible : drive.freshEligible; }
-  reasons(drive: Drive) { return (this.mode() === 'update' ? drive.updateReasons : drive.freshReasons).join('. '); }
+  eligible(drive: NexusDrive) { return this.mode() === 'update' ? drive.updateEligible : drive.freshEligible; }
+  reasons(drive: NexusDrive) { return (this.mode() === 'update' ? drive.updateReasons : drive.freshReasons).join('. '); }
   async chooseImage() {
     if (this.locked()) return;
     this.selected.set(null); this.languagePack.set(null); this.drives.set([]); this.token.set(''); this.progress.set(null); this.error.set(''); this.choosing.set(true);
@@ -130,7 +106,7 @@ export class NexusManagerState {
     try { await this.api.openLog(id); } catch (error) { this.error.set(this.message(error)); }
   }
   gib(bytes: number) { return (bytes / 1024 ** 3).toFixed(2); }
-  count(progress: JobProgress) {
+  count(progress: NexusJobProgress) {
     if (!progress.total || progress.done === undefined) return '';
     return progress.unit === 'files' ? progress.done + ' / ' + progress.total + ' files' : this.gib(progress.done) + ' / ' + this.gib(progress.total) + ' GiB';
   }

@@ -17,9 +17,6 @@ import {
 } from '@shared/constants/artwork-presets';
 import {
   ps1ArtworkIdentities,
-  ps1CanonicalRename,
-  ps1CanonicalRenameConfirm,
-  ps1CanonicalStorageName,
 } from '@shared/utils/ps1-artwork-identities';
 import { ConfirmDialogService } from '@shared/services/confirm-dialog.service';
 
@@ -203,13 +200,7 @@ export class ArtworkWizardDialogComponent {
       return g.ps1LauncherBoot || g.gameId;
     }
     if (g.system === 'PS1') {
-      return (
-        ps1CanonicalStorageName(g) ||
-        (g.format === 'EMBER'
-          ? g.emberFolder
-          : g.filename?.replace(/\.[^./\\]+$/, '')) ||
-        g.gameId
-      );
+      return g.gameId;
     }
     return g.gameId;
   }
@@ -218,8 +209,31 @@ export class ArtworkWizardDialogComponent {
     return ps1ArtworkIdentities(this.game());
   }
 
+  /**
+   * PS1 discs that could not be identified, or whose serial is shared by
+   * several games, must not drive automatic artwork or renames.
+   */
+  private blockUnresolvedPs1(): boolean {
+    const g = this.game();
+    return (
+      g.system === 'PS1' &&
+      !this.isPs1Launcher &&
+      g.identificationStatus !== undefined &&
+      g.identificationStatus !== 'identified'
+    );
+  }
+
   async ngOnInit() {
     const g = this.game();
+    if (this.blockUnresolvedPs1()) {
+      this.errorMessage.set(
+        g.identificationStatus === 'ambiguous'
+          ? 'This PS1 serial is shared by multiple discs or editions and could not be resolved safely. Artwork download is disabled until the disc is identified.'
+          : 'This PS1 disc could not be identified safely. Artwork download is disabled until the disc is identified.',
+      );
+      this.loading.set(false);
+      return;
+    }
     try {
       const result = await window.libraryAPI.listAvailableArt(g.gameId, this.system);
 
@@ -237,7 +251,7 @@ export class ArtworkWizardDialogComponent {
 
       const dirPath = this._library.currentDirectoryValue;
       const localName = this.localName;
-      // RiptOPL-readable local names for this game: the VCD filename stem plus
+
       // the GameID only when that stem starts with it. PS2/launcher games fall
       // back to the single GameID/boot name.
       const identities = this.ps1ArtIdentities;
@@ -246,13 +260,19 @@ export class ArtworkWizardDialogComponent {
       // slots, so both are probed for every screenshot. The exact stem each base
       // may be saved under is kept so a hit maps back to its base unambiguously
       // (`SLUS` must not swallow `SLUS_Title_COV.png`).
-      const stems = [...new Set([localName, ...identities])];
+      // `localName` is where new art is written, so a file already there must
+
+      const stems =
+        identities.length > 0
+          ? [...new Set([localName, ...identities])]
+          : [localName];
+      // Use the same ART-relative paths as the downloader, including the
+      // serial-based logo and the square cover under PSBBN/.
       const baseOfFile = new Map<string, string>();
       for (const stem of stems) {
         for (const d of result.data) {
           for (const base of artSaveNameCandidates(d.type)) {
-            const identity = d.type === 'PSBBN' ? g.gameId : stem;
-            baseOfFile.set(artFileForType(d.type, identity, base), base);
+            baseOfFile.set(artFileForType(d.type, stem, base, g.gameId), base);
           }
         }
       }
@@ -513,6 +533,7 @@ export class ArtworkWizardDialogComponent {
 
   download(): void {
     const g = this.game();
+    if (this.blockUnresolvedPs1()) return;
     let types = Array.from(this.selected());
     if (types.length === 0) return;
 
@@ -550,22 +571,12 @@ export class ArtworkWizardDialogComponent {
       gameName: g.title || '',
       downloadArtwork: false,
       system: this.system,
-      // PS1 VCDs save under their on-disk filename stem so RiptOPL reads them
+
       // from `ART/<VCD_FILENAME>_<TYPE>.png`; launchers keep the boot ELF name.
       saveAsName: this.isPs1Launcher
         ? g.ps1LauncherBoot
         : this.system === 'PS1'
           ? this.localName
-          : undefined,
-      normalizeKind:
-        g.system === 'PS1' && !this.isPs1Launcher && ps1CanonicalStorageName(g)
-          ? g.format === 'EMBER'
-            ? 'EMBER'
-            : 'VCD'
-          : undefined,
-      canonicalName:
-        g.system === 'PS1' && !this.isPs1Launcher
-          ? ps1CanonicalStorageName(g)
           : undefined,
         artTypes: types,
         artSaveAsOverrides:
@@ -588,21 +599,8 @@ export class ArtworkWizardDialogComponent {
             : undefined,
     };
 
-    // RiptOPL keys PS1 artwork by the VCD/Ember folder name, so the job renames
-    // storage to the canonical title first. Warn before touching the filename;
-    // "No" leaves the wizard open and nothing is queued.
-    const rename = job.normalizeKind ? ps1CanonicalRename(g) : undefined;
-    if (!rename) {
-      this._jobs.enqueue([job]);
-      this.close();
-      return;
-    }
-
-    void this._confirm.confirm(ps1CanonicalRenameConfirm([rename])).then((proceed) => {
-      if (!proceed) return;
-      this._jobs.enqueue([job]);
-      this.close();
-    });
+    this._jobs.enqueue([job]);
+    this.close();
   }
 
   close(): void {

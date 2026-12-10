@@ -5,7 +5,7 @@ import { LogsService } from './logs.service';
 import { LibraryService } from './library.service';
 import { ConfirmDialogService } from './confirm-dialog.service';
 import { artFileForType } from '@shared/constants/artwork-presets';
-import { DEFAULT_IMPORT_ARTWORK_TYPES, type ImportArtwork } from '../../../../../src/shared/artwork-options';
+import type { ImportArtwork } from '../../../../../src/shared/artwork-options';
 
 /** A single line of progress shown in a job's live log. */
 export type JobLogType = 'info' | 'step' | 'success' | 'error';
@@ -74,14 +74,6 @@ export interface ImportJob {
    * matching logic in updateArtForGame.
    */
   saveAsName?: string;
-  /**
-   * Artwork only, RiptOPL PS1: the storage identity that must be normalized to
-   * `canonicalName` before the art files are written. RiptOPL resolves PS1 art
-   * by the on-disk VCD/Ember name, so art has to land under the final name.
-   */
-  normalizeKind?: 'VCD' | 'EMBER';
-  /** Artwork only: RiptOPL-safe PS1 storage name to normalize to before download. */
-  canonicalName?: string;
   /**
    * Artwork only: whether to overwrite existing art files. When `false` only
    * the missing files are fetched. When `undefined` (single-game fetch) a
@@ -160,6 +152,9 @@ export class JobsService {
    *  flushed once the whole queue drains. */
   private pendingArtRefresh = new Set<string>();
 
+  /** A storage-changing job needs one full library rescan after the queue drains. */
+  private pendingFullRefresh = false;
+
   constructor(
     private readonly _logger: LogsService,
     private readonly _library: LibraryService,
@@ -235,8 +230,14 @@ export class JobsService {
     }
     const next = this.jobsSubject.value.find((j) => j.status === 'queued');
     if (!next) {
-      // Queue drained — flush any deferred artwork refresh in a single scan.
-      this.flushPendingArtRefresh();
+      // Queue drained — a full rescan supersedes any artwork-only refresh.
+      if (this.pendingFullRefresh) {
+        this.pendingFullRefresh = false;
+        this.pendingArtRefresh.clear();
+        void this._library.refreshGamesFiles();
+      } else {
+        this.flushPendingArtRefresh();
+      }
       return;
     }
 
@@ -250,6 +251,10 @@ export class JobsService {
     try {
       const result = await this.runJob(next);
       if (result?.cancelled) {
+        if (result?.artRefresh === false) {
+          this.pendingArtRefresh.clear();
+          this.pendingFullRefresh = true;
+        }
         this.patchJob(next.id, {
           status: 'cancelled',
           percent: 100,
@@ -271,13 +276,20 @@ export class JobsService {
         // (bulk flows queue one job per game and would re-read it every time).
         // Everything else changes the file set on disk and needs a full
         // re-scan, which supersedes any pending artwork refresh.
-        if (next.type === 'artwork' && result?.artRefresh !== false) {
+        if (result?.artRefresh === false) {
+          this.pendingArtRefresh.clear();
+          this.pendingFullRefresh = true;
+        } else if (next.type === 'artwork') {
           this.pendingArtRefresh.add(next.gameId);
         } else {
           this.pendingArtRefresh.clear();
           this._library.refreshGamesFiles();
         }
       } else {
+        if (result?.artRefresh === false) {
+          this.pendingArtRefresh.clear();
+          this.pendingFullRefresh = true;
+        }
         this.patchJob(next.id, {
           status: 'error',
           stage: 'Failed',
@@ -362,42 +374,13 @@ export class JobsService {
 
   private async runArtworkJob(job: ImportJob, dirPath: string) {
     const artDir = `${dirPath}/ART`;
-    let saveAsName = job.saveAsName;
-    let normalizedStorage = false;
-
-    if (job.normalizeKind && job.canonicalName) {
-      this.logJob(
-        job.id,
-        `Normalizing RiptOPL ${job.normalizeKind} identity to "${job.canonicalName}"…`,
-        'step',
-      );
-      const normalized = await window.libraryAPI.normalizeRiptOplPs1Storage({
-        kind: job.normalizeKind,
-        sourcePath: job.filePath,
-        gameId: job.gameId,
-        canonicalTitle: job.canonicalName,
-        artDir,
-      });
-      if (!normalized?.success) {
-        return {
-          success: false,
-          artRefresh: normalizedStorage ? false : undefined,
-          message: normalized?.message || 'Failed to normalize RiptOPL PS1 storage identity.',
-        };
-      }
-      normalizedStorage = !!normalized.changed;
-      saveAsName = normalized.localName || saveAsName;
-      if (normalized.changed) {
-        this.logJob(job.id, `Storage identity renamed to "${saveAsName}"`, 'success');
-      }
-    }
+    const saveAsName = job.saveAsName;
 
     const localName = saveAsName || job.gameId;
     const artSaveOverrides = job.artSaveAsOverrides ?? {};
     const types = job.artTypes?.length ? job.artTypes : ['COV', 'ICO', 'LGO', 'PSBBN'];
-    const artTargets = types.map((type) => ({
-      type,
-      file: artFileForType(type, type === 'PSBBN' ? job.gameId : localName, artSaveOverrides[type] ?? type),
+    const artTargets = types.map(type => ({
+      type, file: artFileForType(type, localName, artSaveOverrides[type] ?? type, job.gameId),
     }));
 
     this.logJob(
@@ -434,9 +417,7 @@ export class JobsService {
         return {
           success: false,
           cancelled: true,
-          // Storage may already have been renamed above; the library must
-          // re-scan or it keeps pointing at the old VCD/folder path.
-          artRefresh: normalizedStorage ? false : undefined,
+          artRefresh: true,
           message: 'Cancelled by user.',
         };
       }
@@ -462,7 +443,7 @@ export class JobsService {
       return {
         success: true,
         message: 'Artwork already up to date.',
-        artRefresh: normalizedStorage ? false : undefined,
+        artRefresh: true,
       };
     }
 
@@ -516,7 +497,7 @@ export class JobsService {
         this.logJob(job.id, 'No artwork found in the database', 'error');
         return {
           success: false,
-          artRefresh: normalizedStorage ? false : undefined,
+          artRefresh: true,
           message: `No artwork found for ${job.label} (${job.gameId}) in the ${job.system ?? 'PS2'} database.`,
         };
       }
@@ -536,7 +517,7 @@ export class JobsService {
       return {
         success: true,
         message,
-        artRefresh: normalizedStorage ? false : undefined,
+        artRefresh: true,
       };
     }
 
@@ -545,7 +526,7 @@ export class JobsService {
     return {
       success: true,
       message,
-      artRefresh: normalizedStorage ? false : undefined,
+      artRefresh: true,
     };
   }
 
@@ -695,7 +676,7 @@ export class JobsService {
           job.gameId,
           'PS2',
           undefined,
-          artworkOptions?.types ?? DEFAULT_IMPORT_ARTWORK_TYPES.PS2,
+          artworkOptions?.types,
           undefined,
           undefined,
           artworkOptions?.psbbnSize,

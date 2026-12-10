@@ -1,5 +1,7 @@
 import { ipcMain } from "electron";
-import { deleteGameAndRelatedFiles } from "../services/delete.service";
+import {  deleteGameAndRelatedFiles } from "../services/delete.service";
+import path from "path";
+import {  getSettings } from "../services/settings.service";
 import {
   deleteApp,
   deleteAppWithProgress,

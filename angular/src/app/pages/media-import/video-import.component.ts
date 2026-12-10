@@ -1,32 +1,17 @@
 import {Component, Input, OnDestroy, signal} from '@angular/core';
 
-interface Row {token?: string; name: string; label?: string; error?: string; complete?: boolean;}
-interface Progress {token: string; phase: string; percent: number|null;}
-interface CoverResult {created:number; upToDate:number; failed:number; firstError:string; cancelled:boolean;}
-type VideoQuality = 'standard' | 'high' | 'psm';
-declare global {
-  interface Window {
-    orbitVideos: {
-      pick(root:string,quality:VideoQuality):Promise<Row[]|null>;
-      start(token:string,root:string):Promise<{name:string;artworkWarning?:string}>;
-      generateCovers(root:string):Promise<CoverResult>;
-      cancel():Promise<void>;
-      onProgress(fn:(p:Progress)=>void):()=>void;
-    };
-  }
-}
 @Component({selector:'app-video-import',template: `
 <section class="glass rounded-box p-5">
   <h2 class="font-display text-lg font-semibold">Import Videos</h2>
   <p class="mt-2 text-sm">Videos go in the Movies folder on {{root}}.</p>
   <div class="mt-4 flex flex-wrap items-end gap-3">
     <label class="grid gap-1 text-sm">
-      Conversion preset
+      Conversion quality
       <select class="select select-bordered" [value]="quality" [disabled]="busy()"
         (change)="setQuality($any($event.target).value)">
-        <option value="psm">Stock Player PSM</option>
-        <option value="standard">Standard MP4 (Experimental) · up to 320×240</option>
-        <option value="high">High Quality MP4 (Experimental) · up to 640×480</option>
+        <option value="standard">Standard · up to 320×240</option>
+        <option value="high">High Quality · up to 640×480</option>
+        <option value="psm">Stock Player PSM · stereo audio</option>
       </select>
     </label>
     <button class="btn btn-outline" [disabled]="busy()" (click)="pick()">Choose videos…</button>
@@ -36,7 +21,7 @@ declare global {
     <p class="mt-2 text-sm">Targets 640×360 for widescreen and 640×480 for 4:3.</p>
   }
   @if (quality === 'psm') {
-    <p class="mt-2 text-sm">Requires a Movie Channel build with exFAT PSM support. Soundtracks convert to 48 kHz stereo PCM.</p>
+    <p class="mt-2 text-sm">Requires Movie Channel with exFAT PSM support. Soundtracks convert to 48 kHz stereo PCM.</p>
   }
   @for (row of rows(); track $index) {
     <div class="mt-3 text-sm"><strong>{{row.name}}</strong>
@@ -53,10 +38,11 @@ declare global {
 </section>`})
 export class VideoImportComponent implements OnDestroy {
   @Input({required:true}) root!:string;
-  quality:VideoQuality='psm';
-  rows=signal<Row[]>([]); busy=signal(false); message=signal('');
+  quality:VideoQuality='standard';
+  rows=signal<VideoImportRow[]>([]); busy=signal(false); message=signal('');
+  private readonly api = window.orbitVideos!;
   private stopped=false;
-  private off=window.orbitVideos.onProgress(p=>this.rows.update(rows=>rows.map(row=>row.token===p.token ?
+  private off=this.api.onProgress(p=>this.rows.update(rows=>rows.map(row=>row.token===p.token ?
     {...row,label:p.phase+(p.percent===null?'':' '+p.percent+'%')} : row)));
   get ready() {return this.rows().some(r=>r.token && !r.error && !r.complete);}
   setQuality(quality:VideoQuality) {
@@ -69,7 +55,7 @@ export class VideoImportComponent implements OnDestroy {
   }
   async pick() {
     this.busy.set(true); this.message.set('');
-    try {const list=await window.orbitVideos.pick(this.root,this.quality); if(list) this.rows.set(list);}
+    try {const list=await this.api.pick(this.root,this.quality); if(list) this.rows.set(list);}
     catch(e) {this.message.set(String(e));}
     finally {this.busy.set(false);}
   }
@@ -81,7 +67,7 @@ export class VideoImportComponent implements OnDestroy {
         if(this.stopped) break;
         if(!row.token || row.error || row.complete) continue;
         try {
-          const result=await window.orbitVideos.start(row.token,this.root);
+          const result=await this.api.start(row.token,this.root);
           const label='Imported as '+result.name;
           const error=result.artworkWarning ? 'Cover unavailable · '+result.artworkWarning : undefined;
           this.rows.update(rows=>rows.map(r=>r.token===row.token ? {...r,complete:true,label,error} : r)); count++;
@@ -95,7 +81,7 @@ export class VideoImportComponent implements OnDestroy {
   async generateCovers() {
     this.busy.set(true); this.message.set('Generating covers for MP4s on the drive…');
     try {
-      const result=await window.orbitVideos.generateCovers(this.root);
+      const result=await this.api.generateCovers(this.root);
       const status=[result.created+' generated',result.upToDate+' up to date'];
       if(result.failed) status.push(result.failed+' failed. '+result.firstError);
       this.message.set((result.cancelled?'Cancelled. ':'')+status.join(' · ')+
@@ -103,6 +89,6 @@ export class VideoImportComponent implements OnDestroy {
     } catch(e) {this.message.set(String(e));}
     finally {this.busy.set(false);}
   }
-  cancel(){this.stopped=true; void window.orbitVideos.cancel().catch(()=>{});}
+  cancel(){this.stopped=true; void this.api.cancel().catch(()=>{});}
   ngOnDestroy(){if(this.busy()) this.cancel(); this.off();}
 }

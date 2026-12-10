@@ -7,7 +7,83 @@ declare interface PsxcoreStatus {
   readyToLaunch?: false;
   message: string;
 }
+
+interface NexusDriveLayout {
+  systemBytes: number;
+  reservationBytes: number;
+  gamesBytes: number;
+}
+
+interface NexusSelectedImage {
+  image: string;
+  release: string;
+  diskBytes: number;
+  layout: NexusDriveLayout;
+  languages?: { code: string; label: string }[];
+  languagePack?: boolean;
+}
+
+interface NexusDrive {
+  token: string;
+  number: number;
+  model: string;
+  serial: string;
+  bytes: number;
+  layout: string;
+  partitions: number;
+  offline: boolean;
+  logicalSectorBytes: number;
+  physicalSectorBytes: number;
+  updateEligible: boolean;
+  freshEligible: boolean;
+  updateReasons: string[];
+  freshReasons: string[];
+  storage: { reservationBytes: number; gamesBytes: number; usedBytes: number | null; freeBytes: number | null } | null;
+}
+
+interface NexusJobProgress {
+  jobId: string;
+  phase: string;
+  message: string;
+  percent: number | null;
+  done?: number;
+  total?: number;
+  unit?: string;
+  ok?: boolean;
+  error?: string;
+  warning?: string;
+  rollbackVerified?: boolean;
+  diskOffline?: boolean | null;
+  receipt?: string;
+}
+
+type VideoQuality = 'standard' | 'high' | 'psm';
+
+interface VideoImportRow {
+  token?: string;
+  name: string;
+  label?: string;
+  error?: string;
+  complete?: boolean;
+}
+
 declare interface Window {
+  nexusManagerAPI?: {
+    chooseImage(): Promise<NexusSelectedImage | null>;
+    chooseLanguagePack(): Promise<{ name: string } | null>;
+    removeLanguagePack(): Promise<void>;
+    listDrives(): Promise<NexusDrive[]>;
+    startJob(token: string, mode: 'update' | 'fresh', confirmation: string, language?: string): Promise<NexusJobProgress>;
+    onJobProgress(callback: (progress: NexusJobProgress) => void): () => void;
+    openLog(id: string): Promise<void>;
+  };
+  orbitVideos?: {
+    pick(root: string, quality: VideoQuality): Promise<VideoImportRow[] | null>;
+    start(token: string, root: string): Promise<{ name: string; artworkWarning?: string }>;
+    generateCovers(root: string): Promise<{ created: number; upToDate: number; failed: number; firstError: string; cancelled: boolean }>;
+    cancel(): Promise<void>;
+    onProgress(callback: (progress: { token: string; phase: string; percent: number | null }) => void): () => void;
+  };
   libraryAPI: {
     /** Open native directory picker. */
     openAskDirectory: () => Promise<any>;
@@ -34,22 +110,6 @@ declare interface Window {
 
     /** List artwork files in the ART folder. */
     getArtFolder: (dirPath: string) => Promise<any>;
-
-    /** Scan EMBER/games/<folder>/ and identify each game from its CUE/BIN data track. */
-    getEmberGames: (emberPath: string) => Promise<{
-      success: boolean;
-      gamesDir?: string;
-      games: Array<{
-        folderName: string;
-        path: string;
-        cuePath: string;
-        gameId?: string;
-        gameName?: string;
-        sizeBytes: number;
-        message?: string;
-      }>;
-      message?: string;
-    }>;
 
     /** Rename a game file and optionally update its CFG. */
     renameGamefile: (
@@ -83,21 +143,6 @@ declare interface Window {
       newCfgContent?: string;
       newTitle: string;
     }) => Promise<{ success: boolean; message?: string }>;
-
-    /** Normalize a RiptOPL VCD filename or Ember game-folder identity. */
-    normalizeRiptOplPs1Storage: (params: {
-      kind: 'VCD' | 'EMBER';
-      sourcePath: string;
-      gameId: string;
-      canonicalTitle: string;
-      artDir: string;
-    }) => Promise<{
-      success: boolean;
-      changed?: boolean;
-      newPath?: string;
-      localName?: string;
-      message?: string;
-    }>;
 
     /** Listen for PS1 rename progress events. */
     onRenamePs1Progress: (
@@ -177,21 +222,39 @@ declare interface Window {
       gameId?: string;
       gameName?: string;
       message?: string;
+      identificationStatus?: 'identified' | 'ambiguous' | 'unidentified';
+      identificationMethod?: 'boot' | 'pvd' | 'md5';
+      internalGameId?: string;
+      discId?: string;
     }>;
 
     /** Open native file picker for game files (CD/DVD). isGamePsx also allows picking a .zip containing the .cue/.bin. */
     openAskGameFiles: (isGameCd: boolean, isGameDvd: boolean, isGamePsx?: boolean) => Promise<any>;
 
-    /** Try to determine PS1 game ID from a binary file via hex patterns. */
-    tryDeterminePs1GameIdFromHex: (filepath: string) => Promise<any>;
+    /** Identify a PS1 disc from structured disc metadata and verified conflict rules. */
+    tryDeterminePs1GameIdFromHex: (filepath: string) => Promise<{
+      success: boolean;
+      gameId?: string;
+      formattedGameId?: string;
+      gameName?: string;
+      message?: string;
+      identificationStatus?: 'identified' | 'ambiguous' | 'unidentified';
+      identificationMethod?: 'boot' | 'pvd' | 'md5';
+      internalGameId?: string;
+      discId?: string;
+    }>;
 
-    /** Try to determine PS1 game ID from a VCD file. */
+    /** Identify a PS1 disc from a POPS VCD payload. */
     tryDeterminePs1GameIdFromVcd: (filepath: string) => Promise<{
       success: boolean;
       gameId?: string;
       formattedGameId?: string;
       gameName?: string;
       message?: string;
+      identificationStatus?: 'identified' | 'ambiguous' | 'unidentified';
+      identificationMethod?: 'boot' | 'pvd' | 'md5';
+      internalGameId?: string;
+      discId?: string;
     }>;
 
     /**
@@ -567,8 +630,6 @@ declare interface AppSettings {
   autoReconnect: boolean;
   /** Last-picked PS1 launcher style on the Import screen. */
   psxcoreFiles?: { pops?: string; iop?: string };
-  /** Optional Ember root/games folder overrides keyed by mounted OPL root. */
-  emberDirectories?: Record<string, string>;
   /** UI color theme. "system" follows the OS light/dark preference (OrbitPS2 only). */
   theme: 'orbitps2' | 'orbitps2-light' | 'legacy' | 'system';
 }

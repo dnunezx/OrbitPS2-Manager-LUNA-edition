@@ -4,10 +4,10 @@ import { dialog } from "electron";
 import { spawn } from "child_process";
 import * as fs from "fs/promises";
 import path from "path";
-import { listLunaArtFiles } from "../utils/art-folder";
 import { createLogger, formatBytes } from "../logger";
 import { isDirectoryEntry } from "../utils/fs-entry";
 import { parseArtworkBaseName } from "../utils/artwork-name";
+import { listLunaArtFiles } from "../utils/art-folder";
 import { sanitizeGameFilename } from "../utils/sanitize";
 import { tryDeterminePs1GameIdFromHex } from "./game-id-resolver.service";
 
@@ -161,71 +161,6 @@ async function directorySize(dirPath: string): Promise<number> {
   return total;
 }
 
-/**
- * Scan an Ember installation using RiptOPL's per-game layout:
- *   EMBER/games/<game folder>/*.cue + referenced BIN track(s)
- *
- * The folder name is storage identity only. Disc identity comes from the CUE's
- * first MODE1/MODE2 data track, which is resolved by tryDeterminePs1GameIdFromHex.
- * A user-selected path may point at either EMBER/ or EMBER/games/.
- */
-export async function getEmberGames(emberPath: string) {
-  try {
-    const selected = path.resolve(emberPath);
-    const gamesDir =
-      path.basename(selected).toLowerCase() === "games"
-        ? selected
-        : path.join(selected, "games");
-
-    const gameEntries = await fs.readdir(gamesDir, { withFileTypes: true });
-    const games: Array<{
-      folderName: string;
-      path: string;
-      cuePath: string;
-      gameId?: string;
-      gameName?: string;
-      sizeBytes: number;
-      message?: string;
-    }> = [];
-
-    for (const entry of gameEntries) {
-      if (entry.name.startsWith(".") || !entry.isDirectory()) continue;
-
-      const gameFolder = path.join(gamesDir, entry.name);
-      const files = await fs.readdir(gameFolder, { withFileTypes: true }).catch(() => []);
-      const cue = files.find(
-        (file) => file.isFile() && file.name.toLowerCase().endsWith(".cue")
-      );
-      if (!cue) {
-        log.verbose(`EMBER: skipping ${entry.name} (no CUE in game folder)`);
-        continue;
-      }
-
-      const cuePath = path.join(gameFolder, cue.name);
-      const resolved = await tryDeterminePs1GameIdFromHex(cuePath);
-      games.push({
-        folderName: entry.name,
-        path: gameFolder,
-        cuePath,
-        gameId: resolved?.success ? resolved.gameId : undefined,
-        gameName: resolved?.success ? resolved.gameName : undefined,
-        sizeBytes: await directorySize(gameFolder),
-        ...(!resolved?.success ? { message: resolved?.message || "Could not identify PS1 disc." } : {}),
-      });
-    }
-
-    log.info(`Found ${games.length} Ember game folder(s) under ${gamesDir}`);
-    return { success: true, gamesDir, games };
-  } catch (err) {
-    log.verbose(`No Ember library loaded from ${emberPath}: ${(err as Error)?.message || err}`);
-    return {
-      success: false,
-      games: [],
-      message: err instanceof Error ? err.message : String(err),
-    };
-  }
-}
-
 export async function getULGames(dirPath: string) {
   try {
     const ulCfgPath = path.join(dirPath, "ul.cfg");
@@ -358,7 +293,7 @@ export async function getArtFolder(dirpath: string) {
             const parsed = parseArtworkBaseName(baseName);
             const type = parsed?.type ?? "";
             // This field is the full artwork identity stem, not necessarily a
-            // disc ID. That distinction is required for RiptOPL Apps, whose
+
             // identity is the complete ELF filename (including .ELF).
             const gameId = parsed?.identity ?? baseName;
             return {
@@ -372,48 +307,24 @@ export async function getArtFolder(dirpath: string) {
           })
       )
     ).filter((f): f is NonNullable<typeof f> => f !== null);
-    const psbbnDir = path.join(artDir, "PSBBN");
-    const psbbnItems = await fs.readdir(psbbnDir, { withFileTypes: true }).catch(() => []);
-    const psbbnArtFiles = (
-      await Promise.all(
-        psbbnItems
-          .filter(
-            (item) =>
-              item.isFile() &&
-              !item.name.startsWith(".") &&
-              item.name.toLowerCase().endsWith(".png")
-          )
-          .map(async (item) => {
-            const filePath = path.join(psbbnDir, item.name);
-            try {
-              const fileBuffer = await fs.readFile(filePath);
-              const gameId = path.parse(item.name).name;
-              return {
-                name: `${gameId}_PSBBN`,
-                extension: path.extname(item.name),
-                path: filePath,
-                gameId,
-                type: "PSBBN",
-                base64: fileBuffer.toString("base64"),
-              };
-            } catch (err) {
-              log.verbose(`Skipping unreadable PSBBN artwork ${filePath}: ${(err as Error)?.message || err}`);
-              return null;
-            }
-          })
-      )
-    ).filter((f): f is NonNullable<typeof f> => f !== null);
-    const scrollArt = (await listLunaArtFiles(artDir))
-      .filter((file) => file.type === "SCROLL")
-      .map((file) => ({
-        name: `${file.identity}_SCROLL`,
-        extension: path.extname(file.name),
-        path: file.path,
-        gameId: file.identity,
-        type: file.type,
-        base64: "",
-      }));
-    const artFiles = [...standardArtFiles, ...psbbnArtFiles, ...scrollArt];
+
+    // LUNA's own assets live in sub-folders and are never displayed by this
+    // app — only their presence is reported, so the artwork dialogs can tell
+    // what a game is still missing. Reading a 256x256 truecolor cover per game
+    // would add tens of megabytes to the payload the renderer receives for
+    // nothing. `name` carries the `_<TYPE>` suffix the flat files have even
+    // though PSBBN's file on disk has none: it is the identity key every
+    // artwork matcher in the app is built on.
+    const lunaArt = (await listLunaArtFiles(artDir)).map((file) => ({
+      name: `${file.identity}_${file.type}`,
+      extension: path.extname(file.name),
+      path: file.path,
+      gameId: file.identity,
+      type: file.type,
+      base64: "",
+    }));
+    const artFiles = [...standardArtFiles, ...lunaArt];
+
     log.verbose(`Loaded ${artFiles.length} artwork file(s) from ${artDir}`);
     return { success: true, data: artFiles };
   } catch (err) {

@@ -121,7 +121,7 @@ export class GamecardComponent {
     if (!g) return false;
     // Games in POPS/ get format 'POPS' rather than 'VCD' (see
     // LibraryService.parseSingleFile); games in a top-level VCD/ folder
-    // (RiptOPL/POPSLoader layout) get 'VCD'. Both are .VCD disc images.
+
     const isVcd =
       g.format === 'VCD' ||
       g.format === 'POPS' ||

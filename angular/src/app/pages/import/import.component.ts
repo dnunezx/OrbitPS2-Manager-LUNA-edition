@@ -6,7 +6,8 @@ import { AsyncPipe } from '@angular/common';
 import { artTypeLabel, KNOWN_ART_TYPES } from '@shared/constants/artwork-presets';
 import {
   ARTWORK_DIMENSIONS,
-  DEFAULT_IMPORT_ARTWORK_TYPES,
+  DEFAULT_ARTWORK_TYPES,
+  DEFAULT_PS1_IMPORT_ARTWORK_TYPES,
   PSBBN_ART_SIZES,
   type ImportArtwork,
   type PsbbnArtSize,
@@ -28,6 +29,7 @@ interface StagedFile {
   gameName: string;
   detected: boolean;
   invalid: boolean;
+  identificationStatus?: 'identified' | 'ambiguous' | 'unidentified';
   message?: string;
   /** True when `path` is a temp .iso ripped from a drive, not a user-picked file. */
   isTempRip?: boolean;
@@ -51,8 +53,8 @@ export class ImportComponent implements OnDestroy {
   readonly psbbnSizes = PSBBN_ART_SIZES;
   psbbnSize: PsbbnArtSize = PSBBN_ART_SIZES.standard;
   private readonly artworkSelections = {
-    ps2: new Set(DEFAULT_IMPORT_ARTWORK_TYPES.PS2),
-    ps1: new Set(DEFAULT_IMPORT_ARTWORK_TYPES.PS1),
+    ps2: new Set(DEFAULT_ARTWORK_TYPES.PS2),
+    psxcore: new Set(DEFAULT_PS1_IMPORT_ARTWORK_TYPES.psxcore),
   };
   psxcoreStatus?: PsxcoreStatus;
   checkingPsxcore = false;
@@ -108,7 +110,7 @@ export class ImportComponent implements OnDestroy {
   }
 
   get selectedArtwork(): Set<string> {
-    return this.artworkSelections[this.isGamePsx ? 'ps1' : 'ps2'];
+    return this.artworkSelections[this.isGamePsx ? 'psxcore' : 'ps2'];
   }
 
   artworkLabel(type: string): string {
@@ -117,7 +119,7 @@ export class ImportComponent implements OnDestroy {
 
   artworkResolution(type: string): string {
     if (type === 'PSBBN') return `${this.psbbnSize} × ${this.psbbnSize}`;
-    const dimensions = ARTWORK_DIMENSIONS[this.isGamePsx ? 'PS1' : 'PS2'][type === 'SCROLL' ? 'LGO' : type];
+    const dimensions = ARTWORK_DIMENSIONS[this.isGamePsx ? 'PS1' : 'PS2'][type];
     return dimensions ? `${dimensions.width} × ${dimensions.height}` : 'Varies by game';
   }
 
@@ -293,6 +295,23 @@ export class ImportComponent implements OnDestroy {
     try {
       const res: any = await detect;
       if (res?.success) {
+        if (this.isGamePsx && res.identificationStatus === 'ambiguous') {
+          return {
+            path,
+            fileName,
+            // Do not pass the shared internal serial back as a manual override.
+            // The backend re-identifies it during import, preserves the serial,
+            // and suppresses automatic canonical naming/artwork.
+            gameId: '',
+            gameName: fileName.replace(/\.(cue|iso|bin|zip)$/i, ''),
+            detected: false,
+            invalid: false,
+            key: path, selected: true, identificationStatus: 'ambiguous',
+            message:
+              `Shared PS1 serial${res.gameId ? ` ${res.gameId}` : ''}: ` +
+              (res.message || 'disc/edition could not be resolved safely.'),
+          };
+        }
         return {
           key: path, selected: true,
           path,
@@ -301,6 +320,7 @@ export class ImportComponent implements OnDestroy {
           gameName: res.gameName || fileName.replace(/\.(cue|vcd|iso|zso)$/i, '').replace(/^[A-Z]{4}_\d{3}\.\d{2}\./i, ''),
           detected: true,
           invalid: false,
+          identificationStatus: res.identificationStatus,
         };
       }
       message = res?.message;
@@ -337,10 +357,8 @@ export class ImportComponent implements OnDestroy {
   }
 
   removeStaged(key: string) {
-    const entry = this.staged.find((f) => f.key === key);
-    if (entry?.isTempRip) {
-      void window.libraryAPI.deleteTempDiscRip(entry.path);
-    }
+    const entry = this.staged.find(f => f.key === key);
+    if (entry?.isTempRip) void window.libraryAPI.deleteTempDiscRip(entry.path);
     this.staged = this.staged.filter((f) => f.key !== key);
   }
 
@@ -373,6 +391,7 @@ export class ImportComponent implements OnDestroy {
         gameName: f.gameName,
         downloadArtwork,
         archiveEntry: f.archiveEntry,
+        isTempRip: f.isTempRip,
       }))
     );
     this.staged = [];

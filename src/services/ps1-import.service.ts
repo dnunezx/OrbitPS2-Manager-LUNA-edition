@@ -10,10 +10,10 @@ import { inspectCue, resolvePs1Source } from "./ps1-source.service";
 import { validateVcd } from "../utils/psxcore-vcd";
 import { requireSpace, publishFile, uniqueVcdPath, ensureChildDirectory } from "../utils/safe-install";
 import { downloadArtByGameId } from "./artwork.service";
-import { DEFAULT_IMPORT_ARTWORK_TYPES, type ImportArtwork } from "../shared/artwork-options";
 import { sanitizeGameFilename } from "../utils/sanitize";
 import { describeFileAccessError } from "../utils/file-access-error";
 import { createLogger } from "../logger";
+import { DEFAULT_PS1_IMPORT_ARTWORK_TYPES, type ImportArtwork } from "../shared/artwork-options";
 
 const log = createLogger("ps1-import");
 
@@ -24,6 +24,7 @@ export interface ImportPs1Result {
   gameId?: string;
   gameName?: string;
   readyToLaunch?: boolean;
+  identificationStatus?: "identified" | "ambiguous" | "unidentified";
 }
 
 export async function importPs1Game(
@@ -49,9 +50,11 @@ export async function importPs1Game(
     onProgress?.(10, "Detecting PS1 game ID");
     const id = isVcd ? await tryDeterminePs1GameIdFromVcd(resolved) : await tryDeterminePs1GameIdFromHex(resolved);
     if (!gameId && id.success && "gameId" in id) gameId = id.gameId || "";
+    const identificationStatus = 'identificationStatus' in id ? id.identificationStatus : undefined;
+    const isAmbiguous = identificationStatus === 'ambiguous';
     const sourceStem = path.basename(resolved, path.extname(resolved));
     const sourceTitle = sourceStem.replace(/^[A-Z]{4}_\d{3}\.\d{2}\./i, "");
-    let gameName = overrideGameName?.trim() || (id.success && "gameName" in id ? id.gameName : "") || sourceTitle;
+    let gameName = overrideGameName?.trim() || (!isAmbiguous && id.success && "gameName" in id ? id.gameName : "") || sourceTitle;
     const identity = archiveEntry || sourceStem;
     const disc = identity.match(/(?:disc|disk|cd)[ _.-]*(\d+)/i);
     if (disc && !new RegExp('(?:disc|disk|cd)[ _.-]*' + disc[1] + '(?:\\D|$)', 'i').test(gameName)) gameName += ' (Disc ' + disc[1] + ')';
@@ -81,20 +84,23 @@ export async function importPs1Game(
     await validateVcd(tempVcd);
     onProgress?.(86, "Installing validated VCD");
     await publishFile(tempVcd, vcdPath, validateVcd);
-    if (downloadArtwork && gameId) {
-      const options = typeof downloadArtwork === "object" ? downloadArtwork : undefined;
-      const types = options?.types ?? DEFAULT_IMPORT_ARTWORK_TYPES.PS1;
+    if (downloadArtwork && gameId && !isAmbiguous) {
+      const artworkOptions = typeof downloadArtwork === "object" ? downloadArtwork : undefined;
+      const types = artworkOptions?.types ?? DEFAULT_PS1_IMPORT_ARTWORK_TYPES.psxcore;
       try {
         if (types.length) {
           await ensureChildDirectory(oplRoot, "ART");
-          await downloadArtByGameId(artDir, gameId, "PS1", gameId, types, true, undefined, undefined, options?.psbbnSize);
+          await downloadArtByGameId(
+            artDir, gameId, "PS1", gameId, types, true,
+            undefined, undefined, artworkOptions?.psbbnSize,
+          );
         }
       } catch { /* Artwork availability does not invalidate the installed disc. */ }
     }
     const action = isVcd ? "Validated" : "Converted";
     const message = action + " and installed for PSXCore. Console launch requires LUNA discovery and PSXCore handoff integration.";
     onProgress?.(100, message);
-    return { success: true, vcdPath, gameId, gameName, message, readyToLaunch: false };
+    return { success: true, vcdPath, gameId, gameName, message, identificationStatus, readyToLaunch: false };
   } catch (err: any) {
     log.error('PS1 import failed:', err?.message || err);
     return { success: false, message: describeFileAccessError(err) };

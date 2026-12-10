@@ -9,7 +9,7 @@ import { downloadArtByGameId } from "./artwork.service";
 import { fillGameMetadata } from "./game-metadata.service";
 import { sanitizeGameFilename } from "../utils/sanitize";
 import { createLogger, formatBytes } from "../logger";
-import { DEFAULT_IMPORT_ARTWORK_TYPES, type ImportArtwork } from "../shared/artwork-options";
+import type { ImportArtwork } from "../shared/artwork-options";
 
 const log = createLogger("cd-import");
 
@@ -249,7 +249,7 @@ export async function importPs2CdGame(
       if (onProgress) onProgress(95, "Downloading artwork");
       try {
         await downloadArtByGameId(
-          artDir, gameId, "PS2", undefined, artworkOptions?.types ?? DEFAULT_IMPORT_ARTWORK_TYPES.PS2,
+          artDir, gameId, "PS2", undefined, artworkOptions?.types,
           undefined, undefined, undefined, artworkOptions?.psbbnSize,
         );
       } catch {

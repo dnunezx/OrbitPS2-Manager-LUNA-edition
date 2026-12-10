@@ -106,35 +106,7 @@ async function verifyPackage(selectedImage,resources) {
   if (pkg.engineFiles) {
     for (const file of pkg.engineFiles) await verifyHash(file.file, file.sha256);
   } else {
-    if (pkg.engineFiles) {
-    for (const file of pkg.engineFiles) await verifyHash(file.file, file.sha256);
-  } else {
-    if (pkg.engineFiles) {
-    for (const file of pkg.engineFiles) await verifyHash(file.file, file.sha256);
-  } else {
-    if (pkg.engineFiles) {
-    for (const file of pkg.engineFiles) await verifyHash(file.file, file.sha256);
-  } else {
-    if (pkg.engineFiles) {
-    for (const file of pkg.engineFiles) await verifyHash(file.file, file.sha256);
-  } else {
-    if (pkg.engineFiles) {
-    for (const file of pkg.engineFiles) await verifyHash(file.file, file.sha256);
-  } else {
-    if (pkg.engineFiles) {
-    for (const file of pkg.engineFiles) await verifyHash(file.file, file.sha256);
-  } else {
-    if (pkg.engineFiles) {
-    for (const file of pkg.engineFiles) await verifyHash(file.file, file.sha256);
-  } else {
     await Promise.all([verifyHash(pkg.system.file, pkg.system.sha256), verifyHash(pkg.fresh.file, pkg.fresh.sha256)]);
-  }
-  }
-  }
-  }
-  }
-  }
-  }
   }
   return pkg;
 }

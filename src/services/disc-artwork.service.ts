@@ -1,10 +1,9 @@
 import { nativeImage } from "electron";
-import conflicts from "../data/ps1-disc-conflicts.json";
+import { isKnownPs1Conflict } from "../utils/ps1-disc-identity";
 import { DISC_ICON_SIZE, encodeDiscScanIcon } from "../utils/png-artwork";
 
 const PSX_DATACENTER = "https://psxdatacenter.com";
 const DISC_ART_TIMEOUT_MS = 6_000;
-const CONFLICTING_PS1_SERIALS = new Set(conflicts.conflicts);
 const catalogues = new Map<string, Promise<Map<string, string | null>>>();
 
 async function downloadDiscArtwork(
@@ -112,7 +111,7 @@ async function findPs1DiscScan(serial: string): Promise<string | undefined> {
 }
 
 export async function downloadPs1DiscIcon(gameId: string): Promise<{ url: string; buffer: Buffer } | null> {
-  if (!/^[A-Z]{4}_\d{3}\.\d{2}$/.test(gameId) || CONFLICTING_PS1_SERIALS.has(gameId)) return null;
+  if (!/^[A-Z]{4}_\d{3}\.\d{2}$/.test(gameId) || isKnownPs1Conflict(gameId)) return null;
   const serial = gameId.replace("_", "-").replace(".", "");
   const url = await findPs1DiscScan(serial);
   if (!url) return null;

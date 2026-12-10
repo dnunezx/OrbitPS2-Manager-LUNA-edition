@@ -33,10 +33,17 @@ export const DEFAULT_ARTWORK_TYPES = {
   PS2: ["COV", "ICO", "SCR", "LGO", "PSBBN"],
 };
 
-export const DEFAULT_IMPORT_ARTWORK_TYPES = {
-  PS1: ["COV", "PSBBN", "SCROLL"],
-  PS2: ["COV", "ICO", "PSBBN", "SCROLL"],
+export const DEFAULT_PS1_IMPORT_ARTWORK_TYPES = {
+  popstarter: ["COV"],
+  psxcore: ["COV", "LGO", "PSBBN"],
 };
+
+/** Artwork path relative to ART. LUNA jackets and shared logos use the disc serial. */
+export function artFileForType(type: string, localName: string, saveType = type, gameId = localName): string {
+  if (type === "PSBBN") return `PSBBN/${gameId}.png`;
+  if (type === "LGO") return `${gameId}_LGO.png`;
+  return `${localName}_${saveType}.png`;
+}
 
 /** A boolean keeps the existing defaults for callers that do not pick individual assets. */
 export type ImportArtwork = boolean | { types: string[]; psbbnSize: PsbbnArtSize };
