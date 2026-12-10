@@ -38,10 +38,8 @@ This project is derived from [OrbitPS2 Manager](https://github.com/Luden02/Orbit
 ### 📥 Importing
 
 - **PS2 DVD** — import `ISO` / `ZSO` images
-- **PS2 CD** — convert `CUE`/`BIN` (including multi-track) to a single `ISO`
-- **PS1** — convert `CUE`/`BIN`/`ZIP` to `VCD`, with a choice of launcher style:
-  - **POPStarter** (default) — auto-generates a POPStarter launcher under `APPS/`
-  - **RiptOPL / POPSLoader** — drops the VCD straight into `POPS/`/`VCD/` with no separate launcher
+- **PS2 CD** — copy existing `ISO` images or convert `CUE`/`BIN` (including multi-track) to ISO
+- **PS1** — prepare CUE, BIN, ZIP, or VCD files for LUNA / PSXCore in the POPS folder.
 - **APPS** — import homebrew `ELF` executables with a custom title
 - **Automatic game-ID detection** by scanning the disc image (no need to look it up manually)
 - **Queued batch imports** with live progress for long operations
@@ -79,7 +77,6 @@ This project is derived from [OrbitPS2 Manager](https://github.com/Luden02/Orbit
 - **Invalid-file detection** for malformed or wrongly-named files
 - **Bulk auto-correction** — discover game IDs and rename in one pass, with optional artwork download
 - **Rename to convention** — switch between the legacy (`GAMEID.Title.iso`) and new OPL naming styles
-- **PS1 launcher style conversion** — switch existing PS1 games between **POPStarter** and **RiptOPL/POPSLoader** layouts, per game or **library-wide**
 - **Safe delete** — removes the game image, its artwork, and any paired PS1 launcher
 
 ### 🛠️ Quality of life
@@ -98,9 +95,37 @@ On Arch Linux you can also use the [AUR binary](https://aur.archlinux.org/packag
 
 ### 🪟 Windows
 
+Nexus Manager prepares `POPS/`, the volume marker, and missing shared PS1 virtual memory cards during installation from a standard signed RC8 package. To enable PS1 playback, put your own `POPS.ELF` and `IOPRP252.IMG` in `POPS/` at the root of the exFAT games partition.
+
+**Import Media** opens the Nexus Movie Channel importer. Mount the game's
+exFAT volume in Orbit and select your files. **Stock Player PSM** is the
+default and converts audio to 48 kHz stereo PCM. It requires a Movie Channel
+build with exFAT PSM support. On the console, open **Movie Channel → Refresh
+Movies → HDD Movies**. The experimental MP4 presets can copy compatible
+files as-is. High Quality targets 640×360 widescreen or 640×480 for 4:3.
+
+Windows CI builds include the Movie Channel helper. Install FFmpeg and
+FFprobe (for example, `winget install --id Gyan.FFmpeg -e`), make sure
+both are on PATH, and reopen Orbit. A local Windows packager can optionally
+set `ORBIT_FFMPEG_DIR` to the extracted Gyan FFmpeg 8.1.2 full build before
+running `npm run package:win`. This bundles that pinned version.
+
 1. Download the **`.exe`** installer (or the portable **`.zip`** if you'd rather not install).
 2. Run it — the installer walks you through setup; the `.zip` just needs extracting, then run `OrbitPS2 Manager - LUNA Edition.exe`.
 3. If **SmartScreen** appears, click **"More info" → "Run anyway"** (the app is unsigned but 100% safe).
+
+#### Nexus Manager
+
+On Windows x64, Nexus Manager accepts legacy v1/v2 packages, signed v3
+packages, and packages that include a signed installer engine. The supplied
+engine lets a future Nexus package carry new installer logic for the same
+compatible Orbit build. Beta 2 uses the English installation flow.
+
+Select the `.img` from the complete package for your adapter. **Update only**
+uses the operations authorized by that package. **Fresh Install** erases the
+selected drive.
+The [public third-party RC8 ZIP](https://github.com/Project-KOVA/psbbn-Nexus/releases/tag/psbbn-nexus-rc8)
+is the earlier Fresh Install package.
 
 ### 🍏 macOS
 
@@ -138,7 +163,7 @@ The **Library** page is your home base.
 - **System tabs** (PlayStation 2 / PlayStation 1 / Apps) filter the view; each shows a live count.
 - Use the **search** box, the **sort** dropdown (Name or Game ID, A–Z / Z–A), and the **grid / list** toggle to find things fast.
 - **Click a game** to open its **details view** — cover art, screenshots, region, format, size, and any available metadata.
-- Each game's **⋮ menu** exposes per-game actions: *Fetch artwork*, *Game settings*, *Convert to ZSO / Convert to ISO* (PS2), *Convert to BIN/CUE* (PS1), *Convert launcher* (PS1, POPStarter ⟷ RiptOPL/POPSLoader), *Rename*, and *Delete*.
+- Each game's **⋮ menu** exposes per-game actions: *Fetch artwork*, *Game settings*, *Convert to ZSO / Convert to ISO* (PS2), *Convert to BIN/CUE* (PS1), *Rename*, and *Delete*.
 - The **⋮ menu in the top-right** runs library-wide actions (see below).
 
 ## 3. Import games
@@ -149,17 +174,14 @@ Go to the **Import** page and follow the three steps:
    | Type | Accepts | What happens |
    |------|---------|--------------|
    | **PS2 DVD** | `.iso` / `.zso` | Copied into `DVD/` |
-   | **PS2 CD** | `.bin` / `.cue` | Converted to a single `.iso` in `CD/` |
+   | **PS2 CD** | ISO or CUE with matching BIN files | Copied or converted to one ISO in `CD/` |
    | **PS1 / POPS** | `.cue` / `.zip` | Converted to `.vcd`, plus a launcher (see below) |
    | **App / Homebrew** | `.elf` | Copied into its own `APPS/` folder with a `title.cfg` launcher |
 
 2. **Set options:**
    - **Download artwork after import** — grabs cover/icon/screenshot automatically.
    - *(PS2 DVD)* **Use new OPL naming** — saves as `<Title>.iso` instead of `SLES_123.45.<Title>.iso`; OPL reads the game ID from the disc's `SYSTEM.CNF`.
-   - *(PS1)* **Launcher style**:
-     - **POPStarter** (default) — auto-generates a POPStarter launcher in `APPS/`; the game shows up under the **Apps** tab.
-     - **RiptOPL / POPSLoader** — puts the `.vcd` straight into `POPS/`/`VCD/` with no separate launcher; the game shows up under the **PS1** tab.
-   - *(PS1, POPStarter style only)* **POPStarter prefix** — `XX.` for USB / MX4SIO, or `SB.` for an SMB network share.
+   - *(PS1)* Orbit prepares validated VCDs for LUNA / PSXCore in `POPS/`.
 
 3. **Select files & review** — add one or many files. The app auto-detects the game ID and name by reading each disc; if something can't be resolved it's flagged so you can fill it in manually. Click **Import** and watch the queued progress.
 
@@ -168,7 +190,9 @@ Go to the **Import** page and follow the three steps:
 - **One game:** use the game's **⋮ → Fetch artwork**.
 - **Whole library:** use the top-right **⋮ → Download artwork for all games**.
 
-Art comes from the [PSX / PS2 OPL Art Database](https://github.com/Luden02/psx-ps2-opl-art-database) and lands in the `ART/` folder as `GAMEID_COV / _ICO / _SCR / _LGO`. Game logos are included by default in imports, bulk artwork selection, and the LUNA PSBBN preset; individual selections remain customizable.
+Art comes from the [PSX / PS2 OPL Art Database](https://github.com/Luden02/psx-ps2-opl-art-database) and lands in the `ART/` folder. OPL and LUNA's Scroll and Game Options views share `ART/<TITLE_ID>_LGO.png`. Select **Logo** when fetching artwork to download that file.
+
+When available, PS1 disc icons use scans from [PlayStation DataCenter](https://psxdatacenter.com/main.html), converted to transparent 128×128 indexed PNGs for OPL.
 
 ## 5. Compress / convert disc images
 
@@ -218,14 +242,7 @@ Switch a single game (**⋮ → Rename to convention**) or your whole library (t
 - **New** — `<Title>.iso` (OPL reads the ID from the disc)
 - **Old** — `<GAMEID>.<Title>.iso` (maximally compatible with older OPL builds)
 
-## 10. Switch a PS1 game's launcher style
-
-If you change your mind after importing, you can convert existing PS1 games between launcher styles:
-
-- **One game:** **⋮ → Convert launcher** (on a PS1 entry or its POPStarter launcher).
-- **Whole library:** top-right **⋮** — **Convert All PS1 games to RiptOPL/POPSLoader** (from the **Apps** tab) or **Convert All PS1 games to OPL/Popstarter** (from the **PS1** tab).
-
-## 11. Settings, appearance, logs & updates
+## 10. Settings, appearance, logs & updates
 
 - **Settings → Appearance** — pick a **Theme**: OrbitPS2 Dark, OrbitPS2 Light, OrbitPS2 (follows your system), or the original Legacy look.
 - **Settings → Library** — toggle *Reconnect on launch* and see your last mounted directory.
@@ -241,7 +258,6 @@ OrbitPS2 Manager - LUNA Edition reads and writes the standard OPL directory stru
 OPL_ROOT/
 ├── CD/     — PS2 CD-format games (.iso / .zso)
 ├── DVD/    — PS2 DVD-format games (.iso / .zso)
-├── VCD/    — PS1 games (.vcd) — RiptOPL/POPSLoader-style, launcher-free
 ├── POPS/   — PS1 discs (.vcd) and POPStarter launchers (.elf) + POPS VMCs
 ├── APPS/   — Homebrew apps (one folder each, with title.cfg)
 ├── ART/    — Artwork (GAMEID_COV.png, GAMEID_ICO.png, GAMEID_SCR.png)
@@ -334,3 +350,10 @@ npm run package:linux   # Linux (DEB, AppImage, ZIP)
 3. Make your changes and commit them with clear messages.
 4. Push to your fork and submit a pull request.
 5. Ensure your code follows the project's coding standards.
+
+### Upstream sync
+
+This LUNA Edition incorporates upstream v1.4.0 through `b02f7a3`.
+PS1 preparation uses LUNA / PSXCore and installs validated VCDs in `POPS/`.
+PS2 DVD/CD disc ripping, transfer progress, safer renames, and LUNA scroll artwork are included.
+PS1 artwork downloads use disc serials and do not automatically rename VCD files.

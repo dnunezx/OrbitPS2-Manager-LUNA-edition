@@ -28,6 +28,8 @@ import { ThemeService } from './shared/services/theme.service';
 })
 export class AppComponent {
   public currentDirectory = 'None';
+  public readonly nexusAvailable = Boolean(window.nexusManagerAPI);
+  public readonly mediaImportAvailable = Boolean(window.orbitVideos);
   public readonly buildChannel = resolveBuildChannel(BuildInfo.version, isDevMode(), BuildInfo.channel);
   public readonly buildChannelLabel = this.buildChannel ? getBuildChannelLabel(this.buildChannel) : null;
   public readonly versionLabel = versionBadge(BuildInfo.version, this.buildChannel);

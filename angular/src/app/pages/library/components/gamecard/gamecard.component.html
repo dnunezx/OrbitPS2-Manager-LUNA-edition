@@ -76,6 +76,7 @@
             >
           </li>
         }
+
         @if (canRenameConvention()) {
           <li>
             <a (click)="openRename()"
@@ -176,6 +177,7 @@
               >
             </li>
           }
+
           @if (canRenameConvention()) {
             <li>
               <a (click)="openRename()"
@@ -210,41 +212,4 @@
       </div>
     </div>
   </div>
-}
-
-@if (showCfg && game()) {
-  <app-game-cfg-dialog
-    [game]="game()!"
-    (closed)="showCfg = false; _libraryService.refreshGamesFiles()"
-  ></app-game-cfg-dialog>
-}
-
-@if (showRename && game()) {
-  <app-library-rename-dialog
-    [game]="game()!"
-    (closed)="showRename = false; _libraryService.refreshGamesFiles()"
-  ></app-library-rename-dialog>
-}
-
-@if (showDeleteDialog && game()) {
-  <app-ps1-delete-dialog
-    [game]="game()!"
-    [deleteArtwork]="deleteArtwork"
-    (closed)="showDeleteDialog = false; _libraryService.refreshGamesFiles()"
-  ></app-ps1-delete-dialog>
-}
-
-@if (showAppDeleteDialog && game()) {
-  <app-app-delete-dialog
-    [game]="game()!"
-    [deleteArtwork]="deleteArtwork"
-    (closed)="showAppDeleteDialog = false; _libraryService.refreshGamesFiles()"
-  ></app-app-delete-dialog>
-}
-
-@if (showArtworkWizard && game()) {
-  <app-artwork-wizard-dialog
-    [game]="game()!"
-    (closed)="showArtworkWizard = false"
-  ></app-artwork-wizard-dialog>
 }

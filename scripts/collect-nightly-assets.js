@@ -72,7 +72,7 @@ function planNightlyAssets(files) {
   const missing = Object.keys(STABLE)
     .filter((kind) => !assigned.has(kind))
     .map((kind) => STABLE[kind]);
-  const outputs = [...assigned.entries()].map(([kind, source]) => ({
+  const outputs = Array.from(assigned, ([kind, source]) => ({
     source,
     name: STABLE[kind],
   }));

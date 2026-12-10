@@ -18,6 +18,7 @@ import {
   KNOWN_ART_TYPES,
   LUNA_ONLY_ART_TYPES,
   artFileForType,
+  artSaveNamesForSelection,
   artTypeLabel,
 } from '@shared/constants/artwork-presets';
 import {
@@ -26,7 +27,6 @@ import {
   JobsService,
 } from '@shared/services/jobs.service';
 import { Game } from '@shared/types/game.type';
-import { ps1CanonicalRenameConfirm } from '@shared/utils/ps1-artwork-identities';
 import { ConfirmDialogService } from '@shared/services/confirm-dialog.service';
 import {
   ArtScope,
@@ -109,8 +109,7 @@ export class ArtworkBulkDialogComponent implements OnInit {
 
   /**
    * File an asset type lands on, relative to ART/, with `*` standing in for the
-   * game's artwork identity. Shown under each label so the LUNA assets visibly
-   * go somewhere else than the flat OPL files.
+   * game's artwork identity. The square cover uses a PSBBN/ sub-folder.
    */
   artFileHint(type: ArtType): string {
     return artFileForType(type, '*');
@@ -205,9 +204,7 @@ export class ArtworkBulkDialogComponent implements OnInit {
    * Drives the "Missing artwork" list.
    */
   readonly missingArtItems = computed<MissingArtItem[]>(() => {
-    // LUNA's two assets are the exception: they are opt-in, and an OPL-only
-    // library must not read as incomplete over files its loader never looks
-    // at. They join the overview as soon as the user ticks them.
+    // Count the LUNA square cover only after the user selects it.
     const selected = new Set<string>(this.artTypes());
     const types = this.availableArtTypes.filter(
       (t) => !LUNA_ONLY_ART_TYPES.includes(t) || selected.has(t),
@@ -347,49 +344,29 @@ export class ArtworkBulkDialogComponent implements OnInit {
     if (
       this.eligibleCount() === 0 ||
       this.artTypes().length === 0 ||
-      this.running ||
-      this.confirmingRenames
+      this.running
     )
       return;
 
-    // RiptOPL keys PS1 artwork by the VCD/Ember folder name, so PS1 storage is
-    // always normalized to the canonical title. Renaming files on disk is
-    // never done silently: warn with the full list and let "No" cancel the run.
     const targets = artTargetsForScope(this.games(), this.scope(), this.targetOptions());
-    if (targets.length === 0) return;
-
-    const renames = targets.flatMap((t) =>
-      t.renameFrom && t.canonicalName
-        ? [{ from: t.renameFrom, to: t.canonicalName }]
-        : [],
-    );
-    if (renames.length === 0) {
-      this.enqueueTargets(targets);
-      return;
-    }
-
-    this.confirmingRenames = true;
-    void this._confirm
-      .confirm(ps1CanonicalRenameConfirm(renames))
-      .then((proceed) => {
-        this.confirmingRenames = false;
-        if (proceed) this.enqueueTargets(targets);
-      });
+    if (targets.length) this.enqueueTargets(targets);
   }
-
-  private confirmingRenames = false;
 
   private targetOptions() {
     // In "missing only" mode only games that actually lack at least one
     // selected asset type are queued — complete games are skipped entirely
-    // (no job, no log line), matching the pre-flight summary. Games whose
-    // storage name is not yet canonical are always queued so they get renamed.
+    // (no job, no log line), matching the pre-flight summary.
     return this.overwrite()
-      ? { normalize: true }
-      : { onlyMissing: true, artTypes: this.artTypes(), normalize: true };
+      ? {}
+      : { onlyMissing: true, artTypes: this.artTypes() };
   }
 
   private enqueueTargets(targets: ArtTarget[]) {
+    // Indexed database codes are written under the slots OPL reads.
+
+    const artSaveAsOverrides = Object.fromEntries(
+      artSaveNamesForSelection(this.artTypes()),
+    );
     const created = this._jobs.enqueue(
       targets.map((t) => ({
         type: 'artwork' as const,
@@ -400,10 +377,9 @@ export class ArtworkBulkDialogComponent implements OnInit {
         downloadArtwork: false,
         system: t.system,
         saveAsName: t.saveAsName,
-        normalizeKind: t.normalizeKind,
-        canonicalName: t.canonicalName,
         overwrite: this.overwrite(),
         artTypes: [...this.artTypes()],
+        artSaveAsOverrides,
         wideSlotFallback: true,
       })),
     );

@@ -40,7 +40,6 @@ It was created to fill the gap left by OPLManager, which lacks macOS and Linux s
 
 - **PS2 DVD** — import `ISO` / `ZSO` images
 - **PS2 CD** — convert `CUE`/`BIN` (including multi-track) to a single `ISO`
-- **PS1** — convert `CUE`/`BIN`/`ZIP` to `VCD`, with a choice of launcher style (POPStarter or RiptOPL/POPSLoader)
 - **APPS** — import homebrew `ELF` executables with a custom title
 - **Automatic game-ID detection** by scanning the disc image
 - **Queued batch imports** with live progress for long operations
@@ -75,7 +74,6 @@ It was created to fill the gap left by OPLManager, which lacks macOS and Linux s
 - **Invalid-file detection** for malformed or wrongly-named files
 - **Bulk auto-correction** — discover game IDs and rename in one pass, with optional artwork download
 - **Rename to convention** — switch between the legacy (`GAMEID.Title.iso`) and new OPL naming styles
-- **PS1 launcher style conversion** — switch existing PS1 games between **POPStarter** and **RiptOPL/POPSLoader** layouts, per game or **library-wide**
 - **Safe delete** — removes the game image, its artwork, and any paired PS1 launcher
 
 ### 🛠️ Quality of life

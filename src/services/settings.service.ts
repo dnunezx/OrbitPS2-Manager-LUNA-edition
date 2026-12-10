@@ -15,11 +15,7 @@ export interface AppSettings {
   lastDirectory?: string;
   /** Re-mount the last directory automatically on launch. */
   autoReconnect: boolean;
-  /** Last-picked PS1 launcher style on the Import screen. */
-  ps1LauncherMode?: "popstarter" | "popsloader" | "psxcore";
   psxcoreFiles?: PsxcoreFiles;
-  /** Optional Ember locations per mounted library root. */
-  emberDirectories?: Record<string, string>;
   /** UI color theme. "system" follows the OS light/dark preference (OrbitPS2 only). */
   theme: "orbitps2" | "orbitps2-light" | "legacy" | "system";
 }
@@ -27,7 +23,6 @@ export interface AppSettings {
 const DEFAULT_SETTINGS: AppSettings = {
   lastDirectory: undefined,
   autoReconnect: true,
-  ps1LauncherMode: "popstarter",
   theme: "orbitps2",
 };
 
@@ -38,8 +33,8 @@ function settingsFilePath(): string {
 export function getSettings(): AppSettings {
   try {
     const raw = fs.readFileSync(settingsFilePath(), "utf-8");
-    const parsed = JSON.parse(raw) as Partial<AppSettings>;
-    if (parsed.ps1LauncherMode && !["popstarter", "popsloader", "psxcore"].includes(parsed.ps1LauncherMode)) delete parsed.ps1LauncherMode;
+    const parsed = JSON.parse(raw) as Partial<AppSettings> & { ps1LauncherMode?: unknown };
+    delete parsed.ps1LauncherMode;
     // Merge over defaults so newly-added settings have sane values.
     return { ...DEFAULT_SETTINGS, ...parsed };
   } catch {

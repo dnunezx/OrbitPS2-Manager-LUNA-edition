@@ -8,71 +8,14 @@ import { tryDeterminePs1GameIdFromHex, tryDeterminePs1GameIdFromVcd } from "./ga
 import { constants } from "fs";
 import { inspectCue, resolvePs1Source } from "./ps1-source.service";
 import { validateVcd } from "../utils/psxcore-vcd";
-import { requireSpace, assertAbsent, publishFile, uniqueVcdPath, ensureChildDirectory } from "../utils/safe-install";
+import { requireSpace, publishFile, uniqueVcdPath, ensureChildDirectory } from "../utils/safe-install";
 import { downloadArtByGameId } from "./artwork.service";
 import { sanitizeGameFilename } from "../utils/sanitize";
 import { describeFileAccessError } from "../utils/file-access-error";
-import { getAssetsDir } from "../utils/resource-path";
 import { createLogger } from "../logger";
+import { DEFAULT_PS1_IMPORT_ARTWORK_TYPES, type ImportArtwork } from "../shared/artwork-options";
 
 const log = createLogger("ps1-import");
-
-// Prefix for auto-assigned IDs given to homebrew discs that carry no
-// Sony-registered serial. Distinct from every prefix in PS1_GAME_ID_PREFIXES
-// so it can never collide with a real detected game ID, while still matching
-// the "<4 letters>_<3 digits>.<2 digits>" shape the library scanner expects
-// to find at the front of a POPS/*.VCD filename.
-const HOMEBREW_GAME_ID_PREFIX = "HBRW";
-
-/**
- * Pick the lowest-numbered HBRW_###.## id that isn't already used by a file
- * in the POPS directory, so batch-importing many homebrew discs doesn't
- * assign the same id twice.
- */
-async function generateHomebrewGameId(popsDir: string): Promise<string> {
-  let existing: string[] = [];
-  try {
-    existing = await fs.readdir(popsDir);
-  } catch {
-    // POPS directory doesn't exist yet — nothing to conflict with.
-  }
-
-  const used = new Set<number>();
-  const pattern = new RegExp(`^${HOMEBREW_GAME_ID_PREFIX}_(\\d{3})\\.(\\d{2})\\.`, "i");
-  for (const name of existing) {
-    const match = name.match(pattern);
-    if (match) used.add(Number(match[1]) * 100 + Number(match[2]));
-  }
-
-  for (let n = 0; n < 10000; n++) {
-    if (!used.has(n)) {
-      const major = Math.floor(n / 100).toString().padStart(3, "0");
-      const minor = (n % 100).toString().padStart(2, "0");
-      return `${HOMEBREW_GAME_ID_PREFIX}_${major}.${minor}`;
-    }
-  }
-  throw new Error("Exhausted available homebrew game ID slots.");
-}
-
-const POPSTARTER_ELF_CANDIDATE_PATHS = [
-  path.join(getAssetsDir(), "POPSTARTER.ELF"),
-  path.resolve(__dirname, "../assets/POPSTARTER.ELF"),
-  path.resolve(__dirname, "../../assets/POPSTARTER.ELF"),
-  path.resolve(process.cwd(), "assets/POPSTARTER.ELF"),
-];
-
-export async function findPopstarterElf(): Promise<string | null> {
-  for (const candidate of POPSTARTER_ELF_CANDIDATE_PATHS) {
-    try {
-      await fs.access(candidate);
-      log.verbose(`Using POPSTARTER.ELF at ${candidate}`);
-      return candidate;
-    } catch {
-      // Try next candidate
-    }
-  }
-  return null;
-}
 
 export interface ImportPs1Result {
   success: boolean;
@@ -81,17 +24,16 @@ export interface ImportPs1Result {
   gameId?: string;
   gameName?: string;
   readyToLaunch?: boolean;
+  identificationStatus?: "identified" | "ambiguous" | "unidentified";
 }
 
 export async function importPs1Game(
-  source: string, oplRoot: string, elfPrefix: string, downloadArtwork: boolean,
+  source: string, oplRoot: string, downloadArtwork: ImportArtwork,
   overrideGameId?: string, overrideGameName?: string,
-  launcherMode: "popstarter" | "popsloader" | "psxcore" = "popstarter",
   onProgress?: (percent: number, stage: string) => void, archiveEntry?: string
 ): Promise<ImportPs1Result> {
   let zipTempDir: string | undefined, workDir: string | undefined;
   try {
-    if (!["popstarter", "popsloader", "psxcore"].includes(launcherMode)) throw new Error("Unknown PS1 preparation mode.");
     const popsDir = path.join(oplRoot, "POPS"), artDir = path.join(oplRoot, "ART");
     await ensureChildDirectory(oplRoot, "POPS");
     let resolved = await resolvePs1Source(source);
@@ -108,29 +50,19 @@ export async function importPs1Game(
     onProgress?.(10, "Detecting PS1 game ID");
     const id = isVcd ? await tryDeterminePs1GameIdFromVcd(resolved) : await tryDeterminePs1GameIdFromHex(resolved);
     if (!gameId && id.success && "gameId" in id) gameId = id.gameId || "";
-    if (!gameId && launcherMode !== "psxcore") gameId = await generateHomebrewGameId(popsDir);
+    const identificationStatus = 'identificationStatus' in id ? id.identificationStatus : undefined;
+    const isAmbiguous = identificationStatus === 'ambiguous';
     const sourceStem = path.basename(resolved, path.extname(resolved));
     const sourceTitle = sourceStem.replace(/^[A-Z]{4}_\d{3}\.\d{2}\./i, "");
-    let gameName = overrideGameName?.trim() || (id.success && "gameName" in id ? id.gameName : "") || sourceTitle;
+    let gameName = overrideGameName?.trim() || (!isAmbiguous && id.success && "gameName" in id ? id.gameName : "") || sourceTitle;
     const identity = archiveEntry || sourceStem;
     const disc = identity.match(/(?:disc|disk|cd)[ _.-]*(\d+)/i);
     if (disc && !new RegExp('(?:disc|disk|cd)[ _.-]*' + disc[1] + '(?:\\D|$)', 'i').test(gameName)) gameName += ' (Disc ' + disc[1] + ')';
     if (archiveEntry && !disc && path.dirname(archiveEntry) !== "." && gameName === sourceStem)
       gameName += ' (' + path.basename(path.dirname(archiveEntry)) + ')';
     const sanitizedName = sanitizeGameFilename(gameName).replace(/\x7f/g, "");
-    const stem = launcherMode === "popsloader" || !gameId ? sanitizedName : gameId + '.' + sanitizedName;
-    const vcdPath = launcherMode === "psxcore" ? await uniqueVcdPath(popsDir, stem) : path.join(popsDir, stem + '.VCD');
-    await assertAbsent(vcdPath);
-    let elf: string | null = null, appsGameDir: string | undefined, elfFilename: string | undefined;
-    if (launcherMode === "popstarter") {
-      if (!["XX.", "SB.", ""].includes(elfPrefix)) throw new Error("Invalid POPStarter device prefix.");
-      elf = await findPopstarterElf();
-      if (!elf) throw new Error("POPSTARTER.ELF not found in assets.");
-      await ensureChildDirectory(oplRoot, "APPS");
-      appsGameDir = path.join(oplRoot, "APPS", 'POPS_' + sanitizedName);
-      await assertAbsent(appsGameDir);
-      elfFilename = elfPrefix + stem + '.ELF';
-    }
+    const stem = gameId ? gameId + '.' + sanitizedName : sanitizedName;
+    const vcdPath = await uniqueVcdPath(popsDir, stem);
     workDir = await fs.mkdtemp(path.join(popsDir, ".luna-import-"));
     const tempVcd = path.join(workDir, "disc.VCD");
     if (isVcd) {
@@ -151,25 +83,24 @@ export async function importPs1Game(
     }
     await validateVcd(tempVcd);
     onProgress?.(86, "Installing validated VCD");
-    if (appsGameDir && elf && elfFilename) {
-      await fs.mkdir(appsGameDir);
+    await publishFile(tempVcd, vcdPath, validateVcd);
+    if (downloadArtwork && gameId && !isAmbiguous) {
+      const artworkOptions = typeof downloadArtwork === "object" ? downloadArtwork : undefined;
+      const types = artworkOptions?.types ?? DEFAULT_PS1_IMPORT_ARTWORK_TYPES.psxcore;
       try {
-        await fs.copyFile(elf, path.join(appsGameDir, elfFilename), constants.COPYFILE_EXCL);
-        await fs.writeFile(path.join(appsGameDir, "title.cfg"), 'title=' + gameName.replace(/[\r\n]/g, ' ') + '\nboot=' + elfFilename + '\nGameID=' + gameId + '\n', { flag: "wx" });
-        await publishFile(tempVcd, vcdPath, validateVcd);
-      } catch (error) { await fs.rm(appsGameDir, { recursive: true, force: true }); throw error; }
-    } else await publishFile(tempVcd, vcdPath, validateVcd);
-    if (downloadArtwork && gameId) {
-      try {
-        await ensureChildDirectory(oplRoot, "ART");
-        const artName = launcherMode === "psxcore" ? gameId : launcherMode === "popsloader" ? sanitizedName : elfFilename;
-        await downloadArtByGameId(artDir, gameId, "PS1", artName, launcherMode === "psxcore" ? ["COV", "PSBBN"] : ["COV"], true);
+        if (types.length) {
+          await ensureChildDirectory(oplRoot, "ART");
+          await downloadArtByGameId(
+            artDir, gameId, "PS1", gameId, types, true,
+            undefined, undefined, artworkOptions?.psbbnSize,
+          );
+        }
       } catch { /* Artwork availability does not invalidate the installed disc. */ }
     }
-    const message = launcherMode === "psxcore" ? (isVcd ? "Validated and installed" : "Converted and installed") + "; console launch requires LUNA discovery and PSXCore handoff integration." : "Import complete";
+    const action = isVcd ? "Validated" : "Converted";
+    const message = action + " and installed for PSXCore. Console launch requires LUNA discovery and PSXCore handoff integration.";
     onProgress?.(100, message);
-    return { success: true, vcdPath, gameId, gameName, message,
-      ...(launcherMode === "psxcore" ? { readyToLaunch: false } : {}) };
+    return { success: true, vcdPath, gameId, gameName, message, identificationStatus, readyToLaunch: false };
   } catch (err: any) {
     log.error('PS1 import failed:', err?.message || err);
     return { success: false, message: describeFileAccessError(err) };

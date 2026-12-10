@@ -10,6 +10,13 @@
   contain-intrinsic-size: auto 3.25rem;
 }
 
+/* Let the open menu extend past the card or list row. */
+:host(:has(.dropdown:focus-within)) {
+  position: relative;
+  z-index: 1;
+  content-visibility: visible;
+}
+
 .tile {
   cursor: pointer;
 }
