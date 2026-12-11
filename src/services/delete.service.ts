@@ -2,7 +2,7 @@
 import * as fs from "fs/promises";
 import path from "path";
 import { createLogger } from "../logger";
-import { listLunaArtFiles } from "../utils/art-folder";
+import { lunaArtPathsForIdentity } from "../utils/art-folder";
 
 const log = createLogger("delete");
 
@@ -107,14 +107,13 @@ export async function deleteGameAndRelatedFiles(
     const artPrefix = bootName || gameId;
     try {
       const artFiles = await fs.readdir(artDir);
-      const scrollArt = (await listLunaArtFiles(artDir))
-        .filter((file) => file.type === "SCROLL" && file.identity === artPrefix);
-      const relatedArt = [
-        ...artFiles
-          .filter((f) => f.startsWith(artPrefix + "_") && !f.startsWith("."))
-          .map((f) => path.join(artDir, f)),
-        ...scrollArt.map((file) => file.path),
-      ];
+    const relatedArt = [
+      ...artFiles
+        .filter((f) => f.startsWith(artPrefix + "_") && !f.startsWith("."))
+        .map((f) => path.join(artDir, f)),
+      // Include square covers and any legacy Scroll artwork in sub-folders.
+      ...(await lunaArtPathsForIdentity(artDir, artPrefix)),
+    ];
       if (relatedArt.length > 0) {
         log.verbose(`Removing ${relatedArt.length} artwork file(s) for ${artPrefix}`);
         for (const artPath of relatedArt) {

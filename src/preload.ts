@@ -1,5 +1,6 @@
 // Copyright (c) 2026 dnunezx — original LUNA Edition changes.
 import { contextBridge, ipcRenderer } from "electron";
+import type { ImportArtwork, PsbbnArtSize } from "./shared/artwork-options";
 
 function buildLibraryAPI() {
   return {
@@ -19,8 +20,6 @@ function buildLibraryAPI() {
       ipcRenderer.invoke("get-ul-games", dirPath),
     getArtFolder: (dirPath: string) =>
       ipcRenderer.invoke("get-art-folder", dirPath),
-    getEmberGames: (emberPath: string) =>
-      ipcRenderer.invoke("get-ember-games", emberPath),
 
     // ── Game ID resolution ─────────────────────────
     resolveIsoGameId: (filepath: string) =>
@@ -40,7 +39,8 @@ function buildLibraryAPI() {
       saveAsName?: string,
       artTypes?: string[],
       saveAsByType?: Record<string, string>,
-      wideSlotFallback?: boolean
+      wideSlotFallback?: boolean,
+      psbbnSize?: PsbbnArtSize,
     ) =>
       ipcRenderer.invoke(
         "download-art-by-gameid",
@@ -50,7 +50,8 @@ function buildLibraryAPI() {
         saveAsName,
         artTypes,
         saveAsByType,
-        wideSlotFallback
+        wideSlotFallback,
+        psbbnSize,
       ),
     checkArtFilesExist: (artDir: string, filenames: string[]) =>
       ipcRenderer.invoke("check-art-files-exist", artDir, filenames),
@@ -96,48 +97,6 @@ function buildLibraryAPI() {
     removeAllRenamePs1ProgressListeners: () => {
       ipcRenderer.removeAllListeners("rename-ps1-progress");
     },
-    convertPs1ToPopsLoader: (vcdPath: string, gameId: string) =>
-      ipcRenderer.invoke("convert-ps1-to-popsloader", vcdPath, gameId),
-    onConvertPs1PopsLoaderProgress: (
-      callback: (progress: { percent: number; stage: string }) => void
-    ) => {
-      ipcRenderer.on("convert-ps1-popsloader-progress", (_event, progress) =>
-        callback(progress)
-      );
-    },
-    removeAllConvertPs1PopsLoaderProgressListeners: () => {
-      ipcRenderer.removeAllListeners("convert-ps1-popsloader-progress");
-    },
-    convertPs1ToPopstarter: (
-      vcdPath: string,
-      gameId: string,
-      gameName: string,
-      elfPrefix: string
-    ) =>
-      ipcRenderer.invoke(
-        "convert-ps1-to-popstarter",
-        vcdPath,
-        gameId,
-        gameName,
-        elfPrefix
-      ),
-    onConvertPs1PopstarterProgress: (
-      callback: (progress: { percent: number; stage: string }) => void
-    ) => {
-      ipcRenderer.on("convert-ps1-popstarter-progress", (_event, progress) =>
-        callback(progress)
-      );
-    },
-    removeAllConvertPs1PopstarterProgressListeners: () => {
-      ipcRenderer.removeAllListeners("convert-ps1-popstarter-progress");
-    },
-    normalizeRiptOplPs1Storage: (params: {
-      kind: "VCD" | "EMBER";
-      sourcePath: string;
-      gameId: string;
-      canonicalTitle: string;
-      artDir: string;
-    }) => ipcRenderer.invoke("normalize-riptopl-ps1-storage", params),
 
     // ── Delete ─────────────────────────────────────
     deleteApp: (oplRoot: string, folder: string) =>
@@ -207,22 +166,18 @@ function buildLibraryAPI() {
     importPs1Game: (
       cueFilePath: string,
       oplRoot: string,
-      elfPrefix: string,
-      downloadArtwork: boolean,
+      downloadArtwork: ImportArtwork,
       gameId?: string,
       gameName?: string,
-      launcherMode?: "popstarter" | "popsloader" | "psxcore",
       archiveEntry?: string
     ) =>
       ipcRenderer.invoke(
         "import-ps1-game",
         cueFilePath,
         oplRoot,
-        elfPrefix,
         downloadArtwork,
         gameId,
         gameName,
-        launcherMode,
         archiveEntry
       ),
     onPs1ImportProgress: (
@@ -240,7 +195,7 @@ function buildLibraryAPI() {
       oplRoot: string,
       gameId: string | undefined,
       gameName: string | undefined,
-      downloadArtwork: boolean
+      downloadArtwork: ImportArtwork
     ) =>
       ipcRenderer.invoke(
         "import-ps2-cd-game",
@@ -395,8 +350,8 @@ function buildLibraryAPI() {
     removeAllVcdToBinProgressListeners: () => {
       ipcRenderer.removeAllListeners("vcd-to-bin-progress");
     },
-    moveFile: (sourcePath: string, destPath: string) =>
-      ipcRenderer.invoke("move-file", sourcePath, destPath),
+    moveFile: (sourcePath: string, destPath: string, gameName?: string) =>
+      ipcRenderer.invoke("move-file", sourcePath, destPath, gameName),
     onMoveFileProgress: (callback: (progress: any) => void) => {
       ipcRenderer.on("move-file-progress", (event, progress) =>
         callback(progress)
@@ -456,3 +411,31 @@ function buildWindowAPI() {
 
 contextBridge.exposeInMainWorld("libraryAPI", buildLibraryAPI());
 contextBridge.exposeInMainWorld("windowAPI", buildWindowAPI());
+
+if (process.platform === "win32") {
+  contextBridge.exposeInMainWorld("orbitVideos", {
+    pick: (root: string, quality: "standard" | "high" | "psm") => ipcRenderer.invoke("orbit-video:pick", root, quality),
+    start: (token: string, root: string) => ipcRenderer.invoke("orbit-video:start", token, root),
+    generateCovers: (root: string) => ipcRenderer.invoke("orbit-video:covers", root),
+    cancel: () => ipcRenderer.invoke("orbit-video:cancel"),
+    onProgress: (callback: (progress: unknown) => void) => {
+      const receive = (_event: Electron.IpcRendererEvent, progress: unknown) => callback(progress);
+      ipcRenderer.on("orbit-video:progress", receive);
+      return () => ipcRenderer.removeListener("orbit-video:progress", receive);
+    },
+  });
+  contextBridge.exposeInMainWorld("nexusManagerAPI", {
+    chooseImage: () => ipcRenderer.invoke("nexus-manager:choose-image"),
+    chooseLanguagePack: () => ipcRenderer.invoke("nexus-manager:choose-language-pack"),
+    removeLanguagePack: () => ipcRenderer.invoke("nexus-manager:remove-language-pack"),
+    listDrives: () => ipcRenderer.invoke("nexus-manager:list-drives"),
+    startJob: (token: string, mode: "update" | "fresh", confirmation: string, language?: string) =>
+      ipcRenderer.invoke("nexus-manager:start-job", token, mode, confirmation, language),
+    openLog: (id: string) => ipcRenderer.invoke("nexus-manager:open-log", id),
+    onJobProgress: (callback: (update: unknown) => void) => {
+      const receive = (_event: Electron.IpcRendererEvent, update: unknown) => callback(update);
+      ipcRenderer.on("nexus-manager:job-progress", receive);
+      return () => ipcRenderer.removeListener("nexus-manager:job-progress", receive);
+    },
+  });
+}

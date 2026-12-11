@@ -1,0 +1,96 @@
+<div class="page flex h-full flex-col fade-in">
+  <header class="page-header glass flex items-center gap-3 px-6"><i-lucide name="hard-drive-download" size="26" class="text-accent" aria-hidden="true"></i-lucide><h1 class="section-title text-2xl">Nexus Manager</h1></header>
+  <div class="flex-1 overflow-y-auto px-6 py-6"><div class="mx-auto flex max-w-3xl flex-col gap-4">
+    @if (state.running() || state.progress()) {
+      <section class="glass rounded-box p-5" aria-labelledby="nexus-progress-title">
+        <h2 id="nexus-progress-title" class="font-display text-lg font-semibold">{{ state.running() ? (state.mode() === 'update' ? 'Updating Nexus…' : 'Installing Nexus…') : 'Operation result' }}</h2>
+        @if (state.progress(); as job) {
+          <div class="mt-3" role="status" aria-live="polite">
+            <div class="flex justify-between gap-3 text-sm" [class.text-error]="job.phase === 'failed'" [class.text-success]="job.ok"><span>{{ job.message }}</span>@if (job.percent !== null) {<strong>{{ state.percent(job.percent) }}%</strong>}</div>
+            @if (job.percent !== null) {<progress class="progress progress-primary mt-3 w-full" [value]="job.percent" max="100" aria-label="Nexus operation progress"></progress>}
+            @else if (state.running()) {<progress class="progress progress-primary mt-3 w-full" aria-label="Nexus operation in progress"></progress>}
+            @if (state.running() && state.count(job)) {<p class="mt-1 text-xs text-base-content/60">{{ state.count(job) }}</p>}
+            @if (job.rollbackVerified) {<p class="mt-3 text-sm text-warning">Previous changed blocks were restored and verified.</p>}
+            @if (job.warning) {<p class="mt-3 text-sm text-warning">{{ job.warning }}</p>}
+            @if (!state.running() && job.diskOffline === true) {<p class="mt-3 text-sm text-warning">The HDD remains offline. Review the log before retrying.</p>}
+            @if (job.jobId) {<button type="button" class="btn btn-ghost btn-sm mt-3" (click)="state.openLog()">Open operation log</button>}
+          </div>
+        }
+        @else {
+          <p class="mt-3 text-sm" role="status">Preparing the operation…</p>
+          <progress class="progress progress-primary mt-3 w-full" aria-label="Nexus operation in progress"></progress>
+        }
+      </section>
+    }
+    @if (state.error()) {<p class="text-sm text-error" role="alert">{{ state.error() }}</p>}
+    @if (!state.running()) {
+      <section class="glass rounded-box p-5" aria-labelledby="nexus-image-title">
+        <h2 id="nexus-image-title" class="font-display text-lg font-semibold">Nexus system image</h2>
+        <p class="mt-2 text-sm text-base-content/70">Extract the package, then choose its <code>.img</code>. Keep the manifest and exFAT metadata beside it.</p>
+        <button type="button" class="btn btn-primary mt-4" [disabled]="state.locked()" (click)="state.chooseImage()">{{ state.choosing() ? 'Checking image…' : (state.selected() ? 'Change Nexus image' : 'Choose Nexus image') }}</button>
+        @if (state.selected(); as image) {<div class="mt-4" role="status"><p class="text-sm font-semibold text-success">{{ image.release }} verified</p><p class="mt-1 break-all font-mono text-xs">{{ image.image }}</p></div>}
+      </section>
+      @if (state.selected()) {
+        <section class="glass rounded-box p-5" aria-labelledby="nexus-action-title">
+          <h2 id="nexus-action-title" class="font-display text-lg font-semibold">Choose an action</h2>
+          <fieldset class="mt-4 flex flex-col gap-3" [disabled]="state.locked()">
+            <label class="flex cursor-pointer items-start gap-3"><input type="radio" name="nexus-mode" class="radio radio-primary mt-1" [checked]="state.mode() === 'update'" (change)="state.changeMode('update')" /><span><strong>Update only</strong><span class="mt-1 block text-sm text-base-content/70">Keep your games, saves, settings and library.</span></span></label>
+            <label class="flex cursor-pointer items-start gap-3"><input type="radio" name="nexus-mode" class="radio radio-primary mt-1" [checked]="state.mode() === 'fresh'" (change)="state.changeMode('fresh')" /><span><strong>Format drive and install fresh</strong><span class="mt-1 block text-sm text-base-content/70">Erase the selected drive and create a clean Nexus installation.</span></span></label>
+          </fieldset>
+          @if (state.selected()?.languagePack) {
+            <div class="mt-5" aria-labelledby="nexus-language-pack-label">
+              <p id="nexus-language-pack-label" class="text-sm font-semibold">Dashboard language pack <span class="font-normal">(optional)</span></p>
+              @if (state.languagePack(); as pack) {<p class="mt-2 text-sm" role="status">{{ pack.name }}</p>}
+              <div class="mt-2 flex gap-2">
+                <button type="button" class="btn btn-outline btn-sm" [disabled]="state.locked()" (click)="state.chooseLanguagePack()">{{ state.languagePack() ? 'Change language pack…' : 'Add language pack…' }}</button>
+                @if (state.languagePack()) {<button type="button" class="btn btn-ghost btn-sm" [disabled]="state.locked()" (click)="state.removeLanguagePack()">Remove</button>}
+              </div>
+            </div>
+          }
+          @if (state.selected()?.languages; as languages) {
+            <label for="nexus-language" class="mt-5 block text-sm font-semibold">Dashboard language</label>
+            <select id="nexus-language" class="select mt-2 w-full" [value]="state.language()" [disabled]="state.locked()" (change)="state.language.set($any($event.target).value)">
+              <option value="">Choose dashboard language…</option>
+              @for (language of languages; track language.code) {<option [value]="language.code">{{ language.label }}</option>}
+            </select>
+          }
+          <div class="mt-5 flex items-center justify-between gap-3"><label for="nexus-drive" class="text-sm font-semibold">Target HDD</label><button type="button" class="btn btn-ghost btn-sm" [disabled]="state.locked()" (click)="state.refreshDrives()">{{ state.listing() ? 'Checking drives…' : 'Refresh drives' }}</button></div>
+          <select id="nexus-drive" class="select mt-2 w-full" [value]="state.token()" [disabled]="state.locked()" (change)="state.pick($any($event.target).value)">
+            <option value="">Select your HDD…</option>
+            @for (disk of state.drives(); track disk.token) {<option [value]="disk.token" [disabled]="!state.eligible(disk)">Disk {{ disk.number }} · {{ disk.model }} · {{ state.gib(disk.bytes) }} GiB · {{ disk.serial }}{{ state.eligible(disk) ? '' : ' — ' + state.reasons(disk) }}</option>}
+          </select>
+          @if (!state.listing() && !state.drives().length) {<p class="mt-2 text-sm text-base-content/70">Connect your USB-to-SATA drive, then refresh drives.</p>}
+          @if (state.drive(); as disk) {<p class="mt-2 text-xs text-base-content/60">{{ disk.layout }} · {{ disk.logicalSectorBytes }}-byte logical / {{ disk.physicalSectorBytes }}-byte physical sectors · {{ disk.offline ? 'Currently offline' : 'Online' }}</p>}
+          @if ((state.drive()?.bytes ?? 0) > 137438952960) {<p class="mt-2 text-xs text-base-content/70">PS2 library refresh on this drive requires a Nexus system image with 48-bit ATA support.</p>}
+        </section>
+        @if (state.storage(); as space) {
+          <section class="glass rounded-box p-5" aria-labelledby="nexus-space-title">
+            <div class="flex flex-wrap items-center justify-between gap-2"><h2 id="nexus-space-title" class="font-display text-lg font-semibold">Drive space</h2><span class="text-xs text-base-content/60">{{ space.fresh ? 'After fresh installation' : 'Selected HDD layout' }}</span></div>
+            <div class="mt-4 flex h-4 w-full overflow-hidden rounded-full bg-base-300" role="img" [attr.aria-label]="'Nexus reservation ' + state.gib(space.reserved) + ' GiB. Games and apps ' + state.gib(space.games) + ' GiB.'">
+              <div class="h-full bg-primary" [style.width.%]="space.reservedPercent"></div>
+              @if (space.used !== null && space.free !== null) {<div class="h-full bg-warning" [style.width.%]="space.usedPercent"></div><div class="h-full bg-success" [style.width.%]="space.gamesPercent - space.usedPercent"></div>}
+              @else {<div class="h-full bg-base-content/20" [style.width.%]="space.gamesPercent"></div>}
+            </div>
+            <div class="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-2">
+              <div><p class="text-xs text-base-content/60"><span class="mr-2 inline-block h-2 w-2 rounded-full bg-primary"></span>Nexus reservation</p><p class="mt-1 font-display text-xl">{{ state.gib(space.reserved) }} GiB</p><p class="mt-1 text-xs text-base-content/60">{{ state.gib(space.systemBytes) }} GiB system image within this reservation</p></div>
+              <div><p class="text-xs text-base-content/60">Games and apps capacity</p><p class="mt-1 font-display text-xl">{{ state.gib(space.games) }} GiB</p>
+                @if (space.used !== null && space.free !== null) {<p class="mt-1 text-xs text-base-content/70">{{ state.gib(space.used) }} GiB used · {{ state.gib(space.free) }} GiB free</p>}
+                @else {<p class="mt-1 text-xs text-base-content/60">{{ space.fresh ? 'A new game filesystem will be created.' : 'Used/free space appears when Windows can read the game volume.' }}</p>}
+              </div>
+            </div>
+            <p class="mt-3 text-xs text-base-content/60">Reserved space is the HDD area set aside for Nexus, including room for system updates.</p>
+          </section>
+        }
+        <section class="glass rounded-box p-5" aria-labelledby="nexus-install-title">
+          <h2 id="nexus-install-title" class="font-display text-lg font-semibold">{{ state.mode() === 'update' ? 'Update Nexus' : 'Fresh installation' }}</h2>
+          @if (state.mode() === 'fresh') {
+            <p class="mt-2 text-sm text-warning">All existing files on the selected HDD will be lost.</p>
+            @if (state.drive(); as disk) {<label for="nexus-format" class="mt-4 block text-sm">Type <strong>FORMAT {{ disk.serial }}</strong> to confirm.</label><input id="nexus-format" class="input mt-2 w-full font-mono" autocomplete="off" spellcheck="false" [disabled]="state.locked()" [value]="state.confirmation()" (input)="state.confirmation.set($any($event.target).value)" />}
+          } @else {<p class="mt-2 text-sm text-base-content/70">The selected release will be installed while preserving your library and settings.</p>}
+          <p class="mt-3 text-xs text-base-content/60">The HDD goes offline temporarily for writing and returns online after a successful operation.</p>
+          <button type="button" class="btn btn-primary mt-4" [disabled]="!state.canStart()" (click)="state.start()">{{ state.mode() === 'update' ? 'Update Nexus' : 'Format and install Nexus' }}</button>
+        </section>
+      }
+    }
+  </div></div>
+</div>

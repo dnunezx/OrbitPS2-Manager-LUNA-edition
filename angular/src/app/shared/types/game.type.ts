@@ -1,4 +1,4 @@
-export type GameFormat = 'ISO' | 'ZSO' | 'VCD' | 'UL' | 'POPS' | 'EMBER' | 'APP';
+export type GameFormat = 'ISO' | 'ZSO' | 'VCD' | 'UL' | 'POPS' | 'APP';
 
 export type Ps1LauncherInfo = {
   folder: string;
@@ -35,10 +35,8 @@ export type Game = {
   canonicalTitle?: string;
   /** LUNA uses disc serial artwork and keeps VCD disc filenames unchanged. */
   ps1ArtworkConvention?: 'luna';
-  /** Ember only: game-folder name used by RiptOPL as the artwork/config identity. */
-  emberFolder?: string;
-  /** Ember only: CUE file used to locate the game's BIN data track. */
-  emberCuePath?: string;
+  /** PS1 disc-identification confidence used to gate automatic renames/artwork. */
+  identificationStatus?: 'identified' | 'ambiguous' | 'unidentified';
 };
 
 export type RawGameFile = {

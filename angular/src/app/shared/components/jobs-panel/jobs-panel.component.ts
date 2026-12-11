@@ -44,9 +44,6 @@ export class JobsPanelComponent {
         return 'Artwork';
       case 'rename':
         return 'Rename';
-      case 'ps1-convert-popsloader':
-      case 'ps1-convert-popstarter':
-        return 'PS1 Convert';
       default:
         return 'PS2 DVD';
     }

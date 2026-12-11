@@ -11,7 +11,6 @@ OrbitPS2 Manager - LUNA Edition reads and writes the standard OPL directory stru
 OPL_ROOT/
 ├── CD/     — PS2 CD-format games (.iso / .zso)
 ├── DVD/    — PS2 DVD-format games (.iso / .zso)
-├── VCD/    — PS1 games (.vcd) — RiptOPL/POPSLoader-style, launcher-free
 ├── POPS/   — PS1 discs (.vcd) and POPStarter launchers (.elf) + POPS VMCs
 ├── APPS/   — Homebrew apps (one folder each, with title.cfg)
 ├── ART/    — Artwork (GAMEID_COV.png, GAMEID_ICO.png, GAMEID_SCR.png)

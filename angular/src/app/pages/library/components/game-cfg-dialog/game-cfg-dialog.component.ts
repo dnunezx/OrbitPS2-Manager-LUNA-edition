@@ -1,4 +1,4 @@
-import { ChangeDetectorRef, Component, input, output, signal } from '@angular/core';
+import { AfterViewInit, ChangeDetectorRef, Component, ElementRef, input, output, signal, viewChild } from '@angular/core';
 import { LucideAngularModule } from 'lucide-angular';
 import { Game } from '@shared/types/game.type';
 import {
@@ -20,9 +20,10 @@ import { VmcInfo, VmcService } from '@shared/services/vmc.service';
   templateUrl: './game-cfg-dialog.component.html',
   styleUrl: './game-cfg-dialog.component.scss',
 })
-export class GameCfgDialogComponent {
+export class GameCfgDialogComponent implements AfterViewInit {
   readonly game = input.required<Game>();
   readonly closed = output<void>();
+  private readonly dialog = viewChild.required<ElementRef<HTMLDialogElement>>('dialog');
 
   private readonly _cfg: CfgService;
   private readonly _vmc: VmcService;
@@ -111,6 +112,10 @@ export class GameCfgDialogComponent {
       this.loading.set(false);
       this.cdr.markForCheck();
     }
+  }
+
+  ngAfterViewInit(): void {
+    this.dialog().nativeElement.showModal();
   }
 
   get cardNames(): string[] {
@@ -206,7 +211,7 @@ export class GameCfgDialogComponent {
         if (g.ps1LauncherPath) {
           await window.libraryAPI.updatePs1TitleCfg(g.ps1LauncherPath, trimmed || g.gameId, g.gameId);
         }
-        this.closed.emit();
+        this.dialog().nativeElement.close();
         return;
       }
 
@@ -223,7 +228,7 @@ export class GameCfgDialogComponent {
       else delete next[CFG_KEY_VMC1];
 
       if (!await this._cfg.saveGameCfg(g.gameId, next, this.entries)) throw new Error('Unable to save CFG to the library drive.');
-      this.closed.emit();
+      this.dialog().nativeElement.close();
     } catch (error) {
       this.error = error instanceof Error ? error.message : String(error);
     } finally {
@@ -237,8 +242,17 @@ export class GameCfgDialogComponent {
     if (input) this.compat[index] = input.checked;
   }
 
-  close() {
+  onDialogClick(event: MouseEvent): void {
+    if (event.target === event.currentTarget) this.close();
+  }
+
+  onCancel(event: Event): void {
+    event.preventDefault();
+    this.close();
+  }
+
+  close(): void {
     if (this.saving || this.fetching) return;
-    this.closed.emit();
+    this.dialog().nativeElement.close();
   }
 }

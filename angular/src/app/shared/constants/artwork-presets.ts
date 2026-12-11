@@ -1,42 +1,21 @@
 // Copyright (c) 2026 dnunezx — original LUNA Edition changes.
+export { artFileForType } from '../../../../../src/shared/artwork-options';
+
 /** Friendly label for each known art-type suffix (`GAMEID_<code>.png`). */
 export const ART_TYPE_LABELS: Record<string, string> = {
   COV: 'Cover',
-  COV2: 'Cover (Alt 2)',
+  COV2: 'Back Cover',
   ICO: 'Icon',
   SCR: 'Screenshot',
   SCR2: 'Screenshot 2',
   BG: 'Background',
   LAB: 'Spine Label',
   LGO: 'Logo',
-  PSBBN: 'PSBBN Jacket',
-  SCROLL: 'Scroll Logo',
-};
-
-/**
- * Where a type's file lives inside `ART/`, relative to that folder.
- *
- * LUNA reads two assets OPL does not, each from its own sub-folder:
- * `PSBBN/<name>.png` (the square cover, no type suffix) and
- * `SCROLL/<name>_LGO.png`. Everything else is a flat `<name>_<TYPE>.png`.
- * Mirrors the save paths in the main process's `artwork.service`.
- */
-const LUNA_ART_FILES: Record<string, (localName: string) => string> = {
-  PSBBN: (localName) => `PSBBN/${localName}.png`,
-  SCROLL: (localName) => `SCROLL/${localName}_LGO.png`,
+  PSBBN: 'Square Art',
 };
 
 /** Asset types LUNA reads and OPL ignores. */
-export const LUNA_ONLY_ART_TYPES: readonly string[] = Object.keys(LUNA_ART_FILES);
-
-/** Path of one asset relative to the `ART/` folder. */
-export function artFileForType(
-  type: string,
-  localName: string,
-  saveType = type,
-): string {
-  return LUNA_ART_FILES[type]?.(localName) ?? `${localName}_${saveType}.png`;
-}
+export const LUNA_ONLY_ART_TYPES: readonly string[] = ['PSBBN'];
 
 /** Family label used for the database's indexed `SCR_NN` / `BG_NN` codes. */
 const INDEXED_LABEL_BASE: Record<string, string> = {
@@ -74,6 +53,10 @@ export function isScreenshotArtCode(code: string): boolean {
  *   - `SCR_00` / `SCR_05` / … → `SCR` → saved as `<gameID>_SCR.png` or
  *     `<gameID>_SCR2.png`
  *   - anything else keeps its code (`COV`, `COV2`, …)
+ *
+ * `COV2` is the back cover and is saved as `COV2`. It is never written as
+ * `COV3`: that slot holds the separate 3D box renders
+ * (archive.org/details/ps2-3d-art), which the database does not carry.
  *
  * Which of the two screenshot files a code lands in is a *selection* decision,
  * not one the code itself can make — see {@link artSaveNamesForSelection}.
@@ -145,7 +128,6 @@ export const KNOWN_ART_TYPES = [
   'LAB',
   'LGO',
   'PSBBN',
-  'SCROLL',
 ] as const;
 
 export interface ArtCategory {
@@ -177,21 +159,19 @@ export const ART_CATEGORIES: ArtCategory[] = [
     id: 'screenshots',
     label: 'Screenshots',
     types: ['SCR', 'SCR2'],
-    prefixes: ['SCR'],
+    prefixes: ['SCR_'],
   },
   { id: 'backgrounds', label: 'Backgrounds', types: ['BG'], prefixes: ['BG'] },
   { id: 'logo', label: 'Logos', types: ['LGO'], prefixes: ['LGO'] },
   { id: 'spine', label: 'Spine', types: ['LAB'], prefixes: ['LAB'] },
-  { id: 'luna', label: 'LUNA', types: ['PSBBN', 'SCROLL'] },
+  { id: 'luna', label: 'LUNA', types: ['PSBBN'] },
 ];
 
 /**
  * Id of the category a type code belongs to. Every category's exact codes are
  * matched first; only then is the code tested against the prefixes, so indexed
- * database variants like `SCR_00` or `BG_02` still end up in their group
- * without a known code being dragged into a group it merely shares a prefix
- * with (`SCROLL` is a LUNA asset, not a screenshot). Returns undefined for
- * completely unknown types.
+ * database variants like `SCR_00` or `BG_02` still end up in their group.
+ * Returns undefined for unknown types.
  */
 export function artCategoryForType(type: string): string | undefined {
   const upper = type.toUpperCase();

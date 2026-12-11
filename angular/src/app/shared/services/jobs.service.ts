@@ -5,6 +5,7 @@ import { LogsService } from './logs.service';
 import { LibraryService } from './library.service';
 import { ConfirmDialogService } from './confirm-dialog.service';
 import { artFileForType } from '@shared/constants/artwork-presets';
+import type { ImportArtwork } from '../../../../../src/shared/artwork-options';
 
 /** A single line of progress shown in a job's live log. */
 export type JobLogType = 'info' | 'step' | 'success' | 'error';
@@ -24,9 +25,7 @@ export type ImportJobType =
   | 'vcd-to-bin'
   | 'apps'
   | 'artwork'
-  | 'rename'
-  | 'ps1-convert-popsloader'
-  | 'ps1-convert-popstarter';
+  | 'rename';
 export type JobStatus =
   | 'queued'
   | 'running'
@@ -42,16 +41,7 @@ export interface ImportJob {
   filePath: string;
   gameId: string;
   gameName: string;
-  downloadArtwork: boolean;
-  /** PS1 only: POPStarter device prefix (e.g. "XX." / "SB."). */
-  elfPrefix?: string;
-  /**
-   * PS1 only: launcher style. "popstarter" (default) creates an APPS
-   * launcher and names the VCD "<GameID>.<Title>.VCD"; "popsloader" skips
-   * the launcher entirely and names the VCD just "<Title>.VCD".
-   * "psxcore" validates and installs directly in POPS with unique disc names.
-   */
-  launcherMode?: 'popstarter' | 'popsloader' | 'psxcore';
+  downloadArtwork: ImportArtwork;
   archiveEntry?: string;
   /** Artwork only: which art database to pull from (defaults to PS2). */
   system?: 'PS1' | 'PS2';
@@ -72,7 +62,7 @@ export interface ImportJob {
    */
   deleteOriginal?: boolean;
   /**
-   * PS2 DVD only: use OPL's "new" naming convention — rename to just
+   * Standalone rename only: use OPL's "new" naming convention — rename to just
    * "<Title>.iso" without the GAMEID. prefix (OPL reads the ID from
    * SYSTEM.CNF).
    */
@@ -84,14 +74,6 @@ export interface ImportJob {
    * matching logic in updateArtForGame.
    */
   saveAsName?: string;
-  /**
-   * Artwork only, RiptOPL PS1: the storage identity that must be normalized to
-   * `canonicalName` before the art files are written. RiptOPL resolves PS1 art
-   * by the on-disk VCD/Ember name, so art has to land under the final name.
-   */
-  normalizeKind?: 'VCD' | 'EMBER';
-  /** Artwork only: RiptOPL-safe PS1 storage name to normalize to before download. */
-  canonicalName?: string;
   /**
    * Artwork only: whether to overwrite existing art files. When `false` only
    * the missing files are fetched. When `undefined` (single-game fetch) a
@@ -170,6 +152,9 @@ export class JobsService {
    *  flushed once the whole queue drains. */
   private pendingArtRefresh = new Set<string>();
 
+  /** A storage-changing job needs one full library rescan after the queue drains. */
+  private pendingFullRefresh = false;
+
   constructor(
     private readonly _logger: LogsService,
     private readonly _library: LibraryService,
@@ -245,8 +230,14 @@ export class JobsService {
     }
     const next = this.jobsSubject.value.find((j) => j.status === 'queued');
     if (!next) {
-      // Queue drained — flush any deferred artwork refresh in a single scan.
-      this.flushPendingArtRefresh();
+      // Queue drained — a full rescan supersedes any artwork-only refresh.
+      if (this.pendingFullRefresh) {
+        this.pendingFullRefresh = false;
+        this.pendingArtRefresh.clear();
+        void this._library.refreshGamesFiles();
+      } else {
+        this.flushPendingArtRefresh();
+      }
       return;
     }
 
@@ -260,6 +251,10 @@ export class JobsService {
     try {
       const result = await this.runJob(next);
       if (result?.cancelled) {
+        if (result?.artRefresh === false) {
+          this.pendingArtRefresh.clear();
+          this.pendingFullRefresh = true;
+        }
         this.patchJob(next.id, {
           status: 'cancelled',
           percent: 100,
@@ -271,7 +266,7 @@ export class JobsService {
         this.patchJob(next.id, {
           status: 'success',
           percent: 100,
-          stage: next.type === 'ps1' && next.launcherMode === 'psxcore' ? 'Installed — console integration pending' : 'Completed',
+          stage: next.type === 'ps1' ? 'Installed — console integration pending' : 'Completed',
           message: result?.message,
           finishedAt: Date.now(),
         });
@@ -281,13 +276,20 @@ export class JobsService {
         // (bulk flows queue one job per game and would re-read it every time).
         // Everything else changes the file set on disk and needs a full
         // re-scan, which supersedes any pending artwork refresh.
-        if (next.type === 'artwork' && result?.artRefresh !== false) {
+        if (result?.artRefresh === false) {
+          this.pendingArtRefresh.clear();
+          this.pendingFullRefresh = true;
+        } else if (next.type === 'artwork') {
           this.pendingArtRefresh.add(next.gameId);
         } else {
           this.pendingArtRefresh.clear();
           this._library.refreshGamesFiles();
         }
       } else {
+        if (result?.artRefresh === false) {
+          this.pendingArtRefresh.clear();
+          this.pendingFullRefresh = true;
+        }
         this.patchJob(next.id, {
           status: 'error',
           stage: 'Failed',
@@ -358,13 +360,10 @@ export class JobsService {
         return this.runArtworkJob(job, dirPath);
       case 'rename':
         return this.runRenameJob(job);
-      case 'ps1-convert-popsloader':
-        return this.runPs1ConvertPopsLoaderJob(job);
-      case 'ps1-convert-popstarter':
-        return this.runPs1ConvertPopstarterJob(job);
       case 'ps2-dvd':
-      default:
         return this.runPs2DvdJob(job, dirPath);
+      default:
+        return { success: false, message: 'This job type is unavailable.' };
     }
   }
 
@@ -375,42 +374,13 @@ export class JobsService {
 
   private async runArtworkJob(job: ImportJob, dirPath: string) {
     const artDir = `${dirPath}/ART`;
-    let saveAsName = job.saveAsName;
-    let normalizedStorage = false;
-
-    if (job.normalizeKind && job.canonicalName) {
-      this.logJob(
-        job.id,
-        `Normalizing RiptOPL ${job.normalizeKind} identity to "${job.canonicalName}"…`,
-        'step',
-      );
-      const normalized = await window.libraryAPI.normalizeRiptOplPs1Storage({
-        kind: job.normalizeKind,
-        sourcePath: job.filePath,
-        gameId: job.gameId,
-        canonicalTitle: job.canonicalName,
-        artDir,
-      });
-      if (!normalized?.success) {
-        return {
-          success: false,
-          artRefresh: normalizedStorage ? false : undefined,
-          message: normalized?.message || 'Failed to normalize RiptOPL PS1 storage identity.',
-        };
-      }
-      normalizedStorage = !!normalized.changed;
-      saveAsName = normalized.localName || saveAsName;
-      if (normalized.changed) {
-        this.logJob(job.id, `Storage identity renamed to "${saveAsName}"`, 'success');
-      }
-    }
+    const saveAsName = job.saveAsName;
 
     const localName = saveAsName || job.gameId;
     const artSaveOverrides = job.artSaveAsOverrides ?? {};
     const types = job.artTypes?.length ? job.artTypes : ['COV', 'ICO', 'LGO', 'PSBBN'];
-    const artTargets = types.map((type) => ({
-      type,
-      file: artFileForType(type, type === 'PSBBN' ? job.gameId : localName, artSaveOverrides[type] ?? type),
+    const artTargets = types.map(type => ({
+      type, file: artFileForType(type, localName, artSaveOverrides[type] ?? type, job.gameId),
     }));
 
     this.logJob(
@@ -447,9 +417,7 @@ export class JobsService {
         return {
           success: false,
           cancelled: true,
-          // Storage may already have been renamed above; the library must
-          // re-scan or it keeps pointing at the old VCD/folder path.
-          artRefresh: normalizedStorage ? false : undefined,
+          artRefresh: true,
           message: 'Cancelled by user.',
         };
       }
@@ -475,7 +443,7 @@ export class JobsService {
       return {
         success: true,
         message: 'Artwork already up to date.',
-        artRefresh: normalizedStorage ? false : undefined,
+        artRefresh: true,
       };
     }
 
@@ -529,7 +497,7 @@ export class JobsService {
         this.logJob(job.id, 'No artwork found in the database', 'error');
         return {
           success: false,
-          artRefresh: normalizedStorage ? false : undefined,
+          artRefresh: true,
           message: `No artwork found for ${job.label} (${job.gameId}) in the ${job.system ?? 'PS2'} database.`,
         };
       }
@@ -549,7 +517,7 @@ export class JobsService {
       return {
         success: true,
         message,
-        artRefresh: normalizedStorage ? false : undefined,
+        artRefresh: true,
       };
     }
 
@@ -558,7 +526,7 @@ export class JobsService {
     return {
       success: true,
       message,
-      artRefresh: normalizedStorage ? false : undefined,
+      artRefresh: true,
     };
   }
 
@@ -570,21 +538,6 @@ export class JobsService {
       job.gameId,
       job.gameName,
       !!job.keepOriginalName,
-    );
-  }
-
-  private async runPs1ConvertPopsLoaderJob(job: ImportJob) {
-    this.patchJob(job.id, { stage: 'Converting to POPSLoader…', percent: 50 });
-    return window.libraryAPI.convertPs1ToPopsLoader(job.filePath, job.gameId);
-  }
-
-  private async runPs1ConvertPopstarterJob(job: ImportJob) {
-    this.patchJob(job.id, { stage: 'Converting to POPStarter…', percent: 50 });
-    return window.libraryAPI.convertPs1ToPopstarter(
-      job.filePath,
-      job.gameId,
-      job.gameName,
-      job.elfPrefix || 'XX.',
     );
   }
 
@@ -678,11 +631,9 @@ export class JobsService {
       return await window.libraryAPI.importPs1Game(
         job.filePath,
         dirPath,
-        job.elfPrefix || 'XX.',
         job.downloadArtwork,
         job.gameId || undefined,
         job.gameName || undefined,
-        job.launcherMode || 'popstarter',
         job.archiveEntry,
       );
     } finally {
@@ -708,6 +659,7 @@ export class JobsService {
       const moveResult: any = await window.libraryAPI.moveFile(
         job.filePath,
         destinationDir,
+        job.gameName,
       );
       if (!moveResult?.success) {
         return {
@@ -716,32 +668,18 @@ export class JobsService {
         };
       }
 
-      const movedPath =
-        moveResult.newPath ||
-        `${destinationDir}${sep}${job.filePath.split(/[\\/]/).pop()}`;
-
-      this.patchJob(job.id, { stage: 'Renaming…' });
-      // In "new OPL convention" mode the rename drops the GAMEID. prefix so
-      // the file is just "<Title>.iso". OPL reads the ID from SYSTEM.CNF.
-      const renameResult: any = await window.libraryAPI.renameGamefile(
-        movedPath,
-        job.gameId,
-        job.gameName,
-        !!job.keepOriginalName,
-      );
-      if (!renameResult?.success) {
-        return {
-          success: false,
-          message: renameResult?.message || 'Failed to rename game file.',
-        };
-      }
-
-      if (job.downloadArtwork) {
+      const artworkOptions = typeof job.downloadArtwork === 'object' ? job.downloadArtwork : undefined;
+      if (artworkOptions ? artworkOptions.types.length > 0 : job.downloadArtwork) {
         this.patchJob(job.id, { stage: 'Fetching artwork…', percent: 100 });
         await window.libraryAPI.downloadArtByGameId(
           `${dirPath}/ART`,
           job.gameId,
           'PS2',
+          undefined,
+          artworkOptions?.types,
+          undefined,
+          undefined,
+          artworkOptions?.psbbnSize,
         );
       } else {
         const metadata = await window.libraryAPI.fillGameMetadata(dirPath, [job.gameId], 'PS2');

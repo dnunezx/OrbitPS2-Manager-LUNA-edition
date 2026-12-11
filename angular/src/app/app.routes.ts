@@ -41,9 +41,22 @@ export const routes: Routes = [
     canActivate: [loadingGuard],
   },
   {
+    path: 'import-media',
+    canMatch: [() => Boolean(window.orbitVideos)],
+    canActivate: [loadingGuard],
+    loadComponent: () =>
+      import('./pages/media-import/media-import.component').then(module => module.MediaImportComponent),
+  },
+  {
     path: 'memory-cards',
     component: VmcComponent,
     canActivate: [loadingGuard],
+  },
+  {
+    path: 'nexus-manager',
+    canMatch: [() => Boolean(window.nexusManagerAPI)],
+    loadComponent: () =>
+      import('./pages/nexus-manager/nexus-manager.component').then((module) => module.NexusManagerComponent),
   },
   {
     path: 'settings',

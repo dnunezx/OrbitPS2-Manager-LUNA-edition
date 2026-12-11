@@ -12,8 +12,13 @@ import electronReloader from "electron-reloader";
 import PackageInfo from "../package.json";
 import { createLogger, setLogWindow } from "./logger";
 import { registerAllIpc } from "./ipc";
+import { registerNexusIpc } from "./ipc/nexus";
+import { registerVideoIpc } from "./video/video-ipc.cjs";
 
 const log = createLogger("main");
+const isNexusWriting = process.platform === "win32" ? registerNexusIpc() : () => false;
+
+if (process.platform === "win32") registerVideoIpc();
 
 const size = { minWidth: 800, minHeight: 600 };
 
@@ -46,6 +51,15 @@ function createWindow() {
   win.on("closed", () => setLogWindow(null));
 
   win.on("close", (event) => {
+    if (isNexusWriting()) {
+      event.preventDefault();
+      dialog.showMessageBoxSync(win, {
+        type: "warning",
+        title: "Nexus operation in progress",
+        message: "Wait for the Nexus operation to finish before closing the app.",
+      });
+      return;
+    }
     if (!rendererIsLoading || forceCloseRequested) {
       return;
     }

@@ -1,21 +1,20 @@
 import * as fs from "fs/promises";
-import type { Dirent } from "node:fs";
 import path from "path";
 import { parseArtworkBaseName } from "./artwork-name";
 
 /**
- * Sub-folders of `ART/` that LUNA reads in addition to the flat OPL files.
+ * LUNA artwork sub-folders managed alongside the flat OPL files.
  *
- * `SCROLL/` keeps the OPL `<identity>_LGO.png` convention, so its files parse
- * exactly like the ones in the root. `PSBBN/` holds one square cover per game
+ * Legacy `SCROLL/` files keep the `<identity>_LGO.png` convention and remain
+ * visible to rename and delete operations. Current logos live directly in
+ * `ART/`. `PSBBN/` holds one square cover per game
  * named after the identity alone (`<identity>.png`): Game IDs contain
  * underscores, so those names must never go through
  * {@link parseArtworkBaseName}, which would read `SLUS_200.01` as identity
  * `SLUS` of type `200.01`.
  *
- * The folder name doubles as the art-type code the library reports for files
- * found inside it, so a LUNA scroll logo is never confused with the OPL `LGO`
- * of the same game — they are two separate files the user can have one of.
+ * The folder name is the art-type code reported for files inside it. A legacy
+ * `SCROLL/` file has a separate type from the shared logo in `ART/`.
  */
 export const LUNA_ART_SUBDIRS = ["PSBBN", "SCROLL"] as const;
 
@@ -31,7 +30,7 @@ export interface ArtFile {
   dir: string;
   /** File name within `dir`. */
   name: string;
-  /** Artwork identity: Game ID, VCD stem or launcher ELF name. */
+
   identity: string;
   /** Art-type code (`COV`, `LGO`, …); the folder name inside a LUNA sub-folder. */
   type: string;
@@ -43,9 +42,9 @@ async function listArtFilesIn(
   dir: string,
   subDir?: (typeof LUNA_ART_SUBDIRS)[number]
 ): Promise<ArtFile[]> {
-  let entries: Dirent[];
+  let entries: string[];
   try {
-    entries = await fs.readdir(dir, { withFileTypes: true });
+    entries = await fs.readdir(dir);
   } catch {
     // A missing folder yields nothing rather than throwing: `ART/PSBBN` only
     // exists once LUNA artwork has been fetched, and `ART/` itself may be absent.
@@ -53,9 +52,8 @@ async function listArtFilesIn(
   }
 
   const files: ArtFile[] = [];
-  for (const entry of entries) {
-    const name = entry.name;
-    if (!entry.isFile() || name.startsWith(".")) continue;
+  for (const name of entries) {
+    if (name.startsWith(".")) continue;
     const ext = path.extname(name);
     if (!IMAGE_EXT_RE.test(ext)) continue;
     const baseName = name.slice(0, -ext.length);
@@ -108,4 +106,13 @@ export async function listArtFiles(artDir: string): Promise<ArtFile[]> {
     listLunaArtFiles(artDir),
   ]);
   return [...root, ...luna];
+}
+
+/** Paths of the LUNA sub-folder artwork belonging to one artwork identity. */
+export async function lunaArtPathsForIdentity(
+  artDir: string,
+  identity: string
+): Promise<string[]> {
+  const files = await listLunaArtFiles(artDir);
+  return files.filter((f) => f.identity === identity).map((f) => f.path);
 }

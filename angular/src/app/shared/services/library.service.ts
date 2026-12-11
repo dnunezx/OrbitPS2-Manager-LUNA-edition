@@ -3,8 +3,8 @@ import { LogsService } from './logs.service';
 import { SettingsService } from './settings.service';
 import { BehaviorSubject, map, Observable } from 'rxjs';
 import { Game, GameFormat, Ps1LauncherInfo, RawGameFile, gameArt } from '../types/game.type';
-import { ps1ArtworkIdentities } from '../utils/ps1-artwork-identities';
 import { sanitizeGameFilename } from '../utils/sanitize-game-filename';
+import { ps1ArtworkIdentities } from '../utils/ps1-artwork-identities';
 
 @Injectable({
   providedIn: 'root',
@@ -260,68 +260,6 @@ export class LibraryService {
     return true;
   }
 
-  private async resolveEmberDirectory(oplRoot: string): Promise<string | undefined> {
-    const sep = oplRoot.includes('\\') ? '\\' : '/';
-    const rootEmber = `${oplRoot.replace(/[\\/]$/, '')}${sep}EMBER`;
-    const rootGames = `${rootEmber}${sep}games`;
-    if (await window.libraryAPI.directoryExists(rootGames).catch(() => false)) {
-      return rootEmber;
-    }
-
-    const settings = await this._settings.load();
-    const configured = settings.emberDirectories?.[oplRoot];
-    if (
-      configured &&
-      (await window.libraryAPI.directoryExists(configured).catch(() => false))
-    ) {
-      return configured;
-    }
-    return undefined;
-  }
-
-  private async getEmberGamesForLibrary(oplRoot: string) {
-    const emberDirectory = await this.resolveEmberDirectory(oplRoot);
-    if (!emberDirectory) {
-      return { success: true, games: [] as any[] };
-    }
-    return window.libraryAPI.getEmberGames(emberDirectory).catch((error) => ({
-      success: false,
-      games: [],
-      message: error instanceof Error ? error.message : String(error),
-    }));
-  }
-
-  /**
-   * Pick an Ember installation when it is not located at <mounted device>/EMBER.
-   * The selected path may be either EMBER/ itself or its games/ directory.
-   */
-  public async locateEmberDirectory(): Promise<void> {
-    const result = await window.libraryAPI.openAskDirectory();
-    if (result?.canceled || !result?.filePaths?.[0]) return;
-
-    const chosen = result.filePaths[0];
-    const scan = await window.libraryAPI.getEmberGames(chosen).catch(() => null);
-    if (!scan?.success) {
-      window.alert('That folder does not contain a readable Ember games directory.');
-      return;
-    }
-
-    if (!this.currentDirectory) {
-      window.alert('Mount an OPL library before assigning its Ember folder.');
-      return;
-    }
-    const settings = await this._settings.load();
-    await this._settings.set('emberDirectories', {
-      ...(settings.emberDirectories ?? {}),
-      [this.currentDirectory]: chosen,
-    });
-    this._logger.log(
-      'libraryService',
-      `Using custom Ember directory for ${this.currentDirectory}: ${chosen}`
-    );
-    this.refreshGamesFiles();
-  }
-
   public refreshGamesFiles() {
     if (this.currentDirectory) {
       this.getGamesFiles(this.currentDirectory);
@@ -339,8 +277,7 @@ export class LibraryService {
         window.libraryAPI.getULGames(currentDirectory),
         window.libraryAPI.getApps(currentDirectory),
         window.libraryAPI.getPs1Launchers(currentDirectory),
-        this.getEmberGamesForLibrary(currentDirectory),
-      ]).then(async ([files, ulResult, appsResult, ps1LaunchersResult, emberResult]) => {
+      ]).then(async ([files, ulResult, appsResult, ps1LaunchersResult]) => {
         if (files.success) {
           this._logger.log(
             'libraryService',
@@ -384,15 +321,7 @@ export class LibraryService {
             this._logger.log('libraryService', `Found ${ps1Launchers.length} PS1 launcher(s) in APPS/POPS_*`);
           }
 
-          const emberGames =
-            emberResult?.success && emberResult.games
-              ? this.parseEmberToLibrary(emberResult.games)
-              : [];
-          if (emberGames.length > 0) {
-            this._logger.log('libraryService', `Found ${emberGames.length} Ember PS1 game(s)`);
-          }
-
-          await this.parseGameFilesToLibrary(files.data, ulGames, apps, ps1LauncherMap, emberGames);
+          await this.parseGameFilesToLibrary(files.data, ulGames, apps, ps1LauncherMap);
         } else {
           this._logger.error('libraryService', files.message);
           this.setCurrentAction('');
@@ -590,6 +519,7 @@ export class LibraryService {
     let gameId: string;
     let title: string;
     let canonicalTitle: string | undefined;
+    let identificationStatus: Game['identificationStatus'];
     let ps1Launcher: Ps1LauncherInfo | undefined;
 
     if (gameIdMatch) {
@@ -608,22 +538,32 @@ export class LibraryService {
       if (ps1LauncherMap) {
         ps1Launcher = ps1LauncherMap.get(file.name.toLowerCase());
       }
-      if (ps1Launcher?.gameId) {
+
+      // Disc contents are authoritative. A launcher GameID is only a fallback
+      // for images Orbit cannot resolve, never the source of canonical naming.
+      this.setCurrentAction(`Resolving VCD ${file.name}…`);
+      const resolved = await window.libraryAPI.tryDeterminePs1GameIdFromVcd(file.path);
+      identificationStatus = resolved?.identificationStatus;
+      if (resolved?.success && resolved.gameId) {
+        gameId = resolved.gameId;
+        canonicalTitle =
+          resolved.identificationStatus === 'identified' && resolved.gameName
+            ? sanitizeGameFilename(resolved.gameName)
+            : undefined;
+        title =
+          resolved.identificationStatus === 'identified' && resolved.gameName
+            ? resolved.gameName
+            : file.name;
+      } else if (ps1Launcher?.gameId) {
         gameId = ps1Launcher.gameId;
         title = file.name;
+        identificationStatus = 'unidentified';
       } else {
-        this.setCurrentAction(`Resolving VCD ${file.name}…`);
-        const resolved = await window.libraryAPI.tryDeterminePs1GameIdFromVcd(file.path);
-        if (!resolved?.success || !resolved.gameId) {
-          const valid = await window.libraryAPI.validatePs1Vcd(file.path);
-          if (!valid.success) return null;
-          gameId = '';
-          title = file.name;
-        } else {
-          gameId = resolved.gameId;
-          canonicalTitle = resolved.gameName ? sanitizeGameFilename(resolved.gameName) : undefined;
-          title = file.name;
-        }
+        const valid = await window.libraryAPI.validatePs1Vcd(file.path);
+        if (!valid.success) return null;
+        gameId = '';
+        title = file.name;
+        identificationStatus = resolved?.identificationStatus ?? 'unidentified';
       }
     }
 
@@ -631,12 +571,16 @@ export class LibraryService {
     // itself so a user-supplied filename never overrides the actual PS1 ID.
     if (ext === '.vcd' && gameIdMatch) {
       const resolved = await window.libraryAPI.tryDeterminePs1GameIdFromVcd(file.path);
+      identificationStatus = resolved?.identificationStatus;
       if (resolved?.success && resolved.gameId) {
         gameId = resolved.gameId;
-        canonicalTitle = resolved.gameName
-          ? sanitizeGameFilename(resolved.gameName)
-          : undefined;
-        title = resolved.gameName || title;
+        canonicalTitle =
+          resolved.identificationStatus === 'identified' && resolved.gameName
+            ? sanitizeGameFilename(resolved.gameName)
+            : undefined;
+        if (resolved.identificationStatus === 'identified' && resolved.gameName) {
+          title = resolved.gameName;
+        }
       }
     }
 
@@ -650,7 +594,7 @@ export class LibraryService {
       title,
       cdType: hasLauncher ? 'APPS' : isPops ? 'POPS' : dirName,
       gameId,
-      region: this.mapGameIdToRegion(gameId),
+      region: gameId ? this.mapGameIdToRegion(gameId) : 'UNKNOWN',
       path: file.path,
       extension: file.extension,
       parentPath: file.parentPath,
@@ -658,6 +602,7 @@ export class LibraryService {
       system: hasLauncher ? 'APPS' : isPops || isVcd ? 'PS1' : 'PS2',
       size: this.formatFileSize(file.stats!.size) || '??',
       canonicalTitle,
+      identificationStatus,
       ps1ArtworkConvention: file.extension.toLowerCase() === '.vcd' ? 'luna' : undefined,
     };
 
@@ -674,49 +619,13 @@ export class LibraryService {
     return gameEntry;
   }
 
-  private parseEmberToLibrary(
-    entries: Array<{
-      folderName: string;
-      path: string;
-      cuePath: string;
-      gameId?: string;
-      gameName?: string;
-      sizeBytes: number;
-    }>
-  ): Game[] {
-    return entries.map((entry) => ({
-      filename: entry.folderName,
-      title: entry.gameName || entry.folderName,
-      canonicalTitle: entry.gameName
-        ? sanitizeGameFilename(entry.gameName)
-        : undefined,
-      cdType: 'EMBER',
-      gameId: entry.gameId || '',
-      region: entry.gameId ? this.mapGameIdToRegion(entry.gameId) : 'UNKNOWN',
-      path: entry.path,
-      extension: 'CUE',
-      parentPath: entry.path.replace(/[\\/][^\\/]+$/, ''),
-      format: 'EMBER' as GameFormat,
-      system: 'PS1' as const,
-      emberFolder: entry.folderName,
-      emberCuePath: entry.cuePath,
-      size: this.formatFileSize(entry.sizeBytes) || '??',
-    }));
-  }
-
-  /**
-   * Match artwork from the /ART directory against every game in the list.
-   * PS1 launcher apps are matched by boot ELF name, PS1 VCD/Ember rows by the
-   * exact identities RiptOPL can resolve (VCD GameID fallback only when the
-   * GameID is a strict prefix of that VCD filename), and everything else by
-   * gameId.
-   */
   private matchArtForGames(games: Game[], artFiles: gameArt[]): void {
     for (const game of games) {
       if (game.isPs1Launcher && game.ps1LauncherBoot) {
         const bootName = game.ps1LauncherBoot;
         game.art = artFiles.filter(
-          (art: gameArt) => art.name === bootName + '_' + (art.type || ''),
+          (art) => art.name === `${bootName}_${art.type || ''}` ||
+            (art.gameId === game.gameId && (art.type === 'LGO' || art.type === 'PSBBN')),
         );
       } else if (game.system === 'APPS' && game.filename) {
         // Regular ELF apps: art files follow <boot>.ELF_<TYPE>.png convention
@@ -724,13 +633,9 @@ export class LibraryService {
           (art: gameArt) => art.gameId === game.filename,
         );
       } else if (game.system === 'PS1') {
-        // POPSLoader/RiptOPL VCDs and Ember folders: RiptOPL reads art by the
-        // on-disk storage name, so those names are authoritative. GameID-named
-        // art only counts when the VCD was itself named after the disc ID —
-        // otherwise it is invisible to RiptOPL and must not show as present.
-        const acceptedNames = new Set(ps1ArtworkIdentities(game));
-        game.art = artFiles.filter((art: gameArt) =>
-          acceptedNames.has(art.gameId),
+        const accepted = new Set(ps1ArtworkIdentities(game));
+        game.art = artFiles.filter(
+          (art: gameArt) => accepted.has(art.gameId),
         );
       } else {
         game.art = artFiles.filter(
@@ -744,8 +649,7 @@ export class LibraryService {
     gamefiles: RawGameFile[],
     ulGames: Game[] = [],
     apps: Game[] = [],
-    ps1LauncherMap?: Map<string, Ps1LauncherInfo>,
-    emberGames: Game[] = []
+    ps1LauncherMap?: Map<string, Ps1LauncherInfo>
   ) {
     this.setLoading(true);
     this.setCurrentAction('Mapping gamefiles to Game Objects...');
@@ -769,7 +673,7 @@ export class LibraryService {
       }
     }
 
-    validGames.push(...ulGames, ...apps, ...emberGames);
+    validGames.push(...ulGames, ...apps);
 
     if (this.currentDirectory) {
       const artFiles = await this.parseArtFiles(this.currentDirectory);
@@ -829,30 +733,9 @@ export class LibraryService {
     const currentLibrary = this.librarySubject.getValue();
     const updatedLibrary = currentLibrary.map((game) => {
       if (!targets.has(game.gameId)) return game;
-      if (game.isPs1Launcher && game.ps1LauncherBoot) {
-        const bootName = game.ps1LauncherBoot;
-        return {
-          ...game,
-          art: artFiles
-            .filter((art: gameArt) => (bootName + '_' + (art.type || '')) === art.name)
-            .map((art: gameArt) => art),
-        };
-      }
-      if (game.system === 'PS1' && game.filename) {
-        const filenameNoExt = game.filename.replace(/\.[^./\\]+$/, '');
-        return {
-          ...game,
-          art: artFiles.filter(
-            (art: gameArt) => art.gameId === game.gameId || art.gameId === filenameNoExt,
-          ),
-        };
-      }
-      return {
-        ...game,
-        art: artFiles
-          .filter((art: gameArt) => art.gameId === game.gameId)
-          .map((art: gameArt) => art),
-      };
+      const updated = { ...game };
+      this.matchArtForGames([updated], artFiles);
+      return updated;
     });
     this.librarySubject.next(updatedLibrary);
 
@@ -1016,12 +899,13 @@ export class LibraryService {
       const currentDir = this.currentDirectory ?? '';
       const sep = currentDir.includes('\\') ? '\\' : '/';
       const artDir = `${currentDir.replace(/[\\/]$/, '')}${sep}ART`;
-      const result = await window.libraryAPI.deleteGameAndRelatedFiles(
-        game.path,
-        artDir,
-        game.gameId,
-        game.appFolder
-      );
+      const result =
+        await window.libraryAPI.deleteGameAndRelatedFiles(
+              game.path,
+              artDir,
+              game.gameId,
+              game.appFolder
+            );
 
       if (result.success) {
         this._logger.log('deleteGame', `Successfully deleted ${game.gameId}`);

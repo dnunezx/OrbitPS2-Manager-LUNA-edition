@@ -90,13 +90,6 @@
                 artwork for all games
               </a>
             </li>
-            @if (isActive('PS1')) {
-              <li>
-                <a (click)="locateEmberFolder()">
-                  <i-lucide name="folder-search" size="16"></i-lucide>Locate Ember folder.
-                </a>
-              </li>
-            }
             @if (isActive('PS2')) {
               <li>
                 <a (click)="convertAllToZso()">
@@ -111,20 +104,6 @@
                 all games to convention…
               </a>
             </li>
-            @if (isActive('APPS')) {
-              <li>
-                <a (click)="convertAllPs1ToPopsLoader()">
-                  <i-lucide name="refresh-cw" size="16"></i-lucide>Convert All PS1 games to RiptOPL/POPSLoader
-                </a>
-              </li>
-            }
-            @if (isActive('PS1')) {
-              <li>
-                <a (click)="convertAllPs1ToPopstarter()">
-                  <i-lucide name="refresh-cw" size="16"></i-lucide>Convert All PS1 games to OPL/Popstarter
-                </a>
-              </li>
-            }
           </ul>
         </div>
       }
@@ -213,6 +192,7 @@
               [game]="item"
               [viewMode]="viewMode"
               (viewDetails)="viewGameDetails($event)"
+              (dialogRequested)="gameDialog = $event"
               [class.list-card]="viewMode === 'list'"
             ></app-gamecard>
           }
@@ -221,6 +201,41 @@
     }
   </div>
 </div>
+
+<!-- Dialogs live outside the scrolling library and its contained cards. -->
+@if (gameDialog; as dialog) {
+  @switch (dialog.kind) {
+    @case ('settings') {
+      <app-game-cfg-dialog [game]="dialog.game" (closed)="closeGameDialog()"></app-game-cfg-dialog>
+    }
+    @case ('rename') {
+      <app-library-rename-dialog
+        [game]="dialog.game"
+        (closed)="closeGameDialog()"
+      ></app-library-rename-dialog>
+    }
+    @case ('artwork') {
+      <app-artwork-wizard-dialog
+        [game]="dialog.game"
+        (closed)="closeGameDialog()"
+      ></app-artwork-wizard-dialog>
+    }
+    @case ('delete-ps1') {
+      <app-ps1-delete-dialog
+        [game]="dialog.game"
+        [deleteArtwork]="dialog.deleteArtwork"
+        (closed)="closeGameDialog()"
+      ></app-ps1-delete-dialog>
+    }
+    @case ('delete-app') {
+      <app-app-delete-dialog
+        [game]="dialog.game"
+        [deleteArtwork]="dialog.deleteArtwork"
+        (closed)="closeGameDialog()"
+      ></app-app-delete-dialog>
+    }
+  }
+}
 
 @if (showRenameDialog) {
   <app-library-rename-dialog

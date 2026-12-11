@@ -1,9 +1,23 @@
-import { Component, OnDestroy, OnInit } from '@angular/core';
+import { Component, OnDestroy } from '@angular/core';
 import { LucideAngularModule } from 'lucide-angular';
 import { LibraryService } from '../../shared/services/library.service';
 import { JobsService, ImportJobType } from '../../shared/services/jobs.service';
-import { SettingsService } from '../../shared/services/settings.service';
 import { AsyncPipe } from '@angular/common';
+import { artTypeLabel, KNOWN_ART_TYPES } from '@shared/constants/artwork-presets';
+import {
+  ARTWORK_DIMENSIONS,
+  DEFAULT_ARTWORK_TYPES,
+  DEFAULT_PS1_IMPORT_ARTWORK_TYPES,
+  PSBBN_ART_SIZES,
+  type ImportArtwork,
+  type PsbbnArtSize,
+} from '../../../../../src/shared/artwork-options';
+
+const IMPORT_ARTWORK_LABELS: Record<string, string> = {
+  COV: 'Front cover',
+  ICO: 'Disc icon',
+  PSBBN: 'PSBBN square art',
+};
 
 interface StagedFile {
   key: string;
@@ -15,6 +29,7 @@ interface StagedFile {
   gameName: string;
   detected: boolean;
   invalid: boolean;
+  identificationStatus?: 'identified' | 'ambiguous' | 'unidentified';
   message?: string;
   /** True when `path` is a temp .iso ripped from a drive, not a user-picked file. */
   isTempRip?: boolean;
@@ -26,22 +41,21 @@ interface StagedFile {
   templateUrl: './import.component.html',
   styleUrl: './import.component.scss',
 })
-export class ImportComponent implements OnInit, OnDestroy {
+export class ImportComponent implements OnDestroy {
   constructor(
     public _libraryService: LibraryService,
     private _jobs: JobsService,
-    private _settings: SettingsService
   ) {}
 
   importMode: ImportJobType = 'ps2-dvd';
   downloadArtwork = true;
-  /** PS2 DVD only: keep the original filename (new OPL convention). */
-  keepOriginalName = false;
-  elfPrefix = 'XX.';
-  /** PS1 preparation target, persisted independently of the disc-type choice. */
-  launcherMode: 'popstarter' | 'popsloader' | 'psxcore' = 'popstarter';
-  /** PS1 only: VCD art naming convention. */
-  vcdArtNaming: 'gameId' | 'filename' = 'gameId';
+  readonly artworkTypes = KNOWN_ART_TYPES;
+  readonly psbbnSizes = PSBBN_ART_SIZES;
+  psbbnSize: PsbbnArtSize = PSBBN_ART_SIZES.standard;
+  private readonly artworkSelections = {
+    ps2: new Set(DEFAULT_ARTWORK_TYPES.PS2),
+    psxcore: new Set(DEFAULT_PS1_IMPORT_ARTWORK_TYPES.psxcore),
+  };
   psxcoreStatus?: PsxcoreStatus;
   checkingPsxcore = false;
 
@@ -59,26 +73,12 @@ export class ImportComponent implements OnInit, OnDestroy {
     if (!result.canceled) await this.refreshPsxcoreStatus();
   }
 
-  async ngOnInit() {
-    const settings = await this._settings.load();
-    if (settings.ps1LauncherMode) {
-      this.launcherMode = settings.ps1LauncherMode;
-    }
-    if (this.launcherMode === 'psxcore') await this.refreshPsxcoreStatus();
-  }
-
   ngOnDestroy() {
     // Any ripped-but-not-yet-imported temp .iso would otherwise sit orphaned
     // on disk (several GB) once this page is left.
     for (const f of this.staged) {
       if (f.isTempRip) void window.libraryAPI.deleteTempDiscRip(f.path);
     }
-  }
-
-  setLauncherMode(mode: 'popstarter' | 'popsloader' | 'psxcore') {
-    this.launcherMode = mode;
-    void this._settings.set('ps1LauncherMode', mode);
-    if (mode === 'psxcore') void this.refreshPsxcoreStatus();
   }
 
   staged: StagedFile[] = [];
@@ -109,6 +109,29 @@ export class ImportComponent implements OnInit, OnDestroy {
     return this.importMode === 'apps';
   }
 
+  get selectedArtwork(): Set<string> {
+    return this.artworkSelections[this.isGamePsx ? 'psxcore' : 'ps2'];
+  }
+
+  artworkLabel(type: string): string {
+    return IMPORT_ARTWORK_LABELS[type] ?? artTypeLabel(type);
+  }
+
+  artworkResolution(type: string): string {
+    if (type === 'PSBBN') return `${this.psbbnSize} × ${this.psbbnSize}`;
+    const dimensions = ARTWORK_DIMENSIONS[this.isGamePsx ? 'PS1' : 'PS2'][type];
+    return dimensions ? `${dimensions.width} × ${dimensions.height}` : 'Varies by game';
+  }
+
+  setArtworkType(type: string, enabled: boolean): void {
+    if (enabled) this.selectedArtwork.add(type);
+    else this.selectedArtwork.delete(type);
+  }
+
+  setAllArtworkTypes(enabled: boolean): void {
+    for (const type of this.artworkTypes) this.setArtworkType(type, enabled);
+  }
+
   /**
    * A staged entry is importable once it has a name; disc games additionally
    * need a game id (apps don't have one, and PS1 homebrew without a
@@ -123,6 +146,7 @@ export class ImportComponent implements OnInit, OnDestroy {
   setMode(mode: ImportJobType) {
     this.importMode = mode;
     this.clearStaged();
+    if (mode === 'ps1') void this.refreshPsxcoreStatus();
   }
 
   async openDriveSelect() {
@@ -271,14 +295,32 @@ export class ImportComponent implements OnInit, OnDestroy {
     try {
       const res: any = await detect;
       if (res?.success) {
+        if (this.isGamePsx && res.identificationStatus === 'ambiguous') {
+          return {
+            path,
+            fileName,
+            // Do not pass the shared internal serial back as a manual override.
+            // The backend re-identifies it during import, preserves the serial,
+            // and suppresses automatic canonical naming/artwork.
+            gameId: '',
+            gameName: fileName.replace(/\.(cue|iso|bin|zip)$/i, ''),
+            detected: false,
+            invalid: false,
+            key: path, selected: true, identificationStatus: 'ambiguous',
+            message:
+              `Shared PS1 serial${res.gameId ? ` ${res.gameId}` : ''}: ` +
+              (res.message || 'disc/edition could not be resolved safely.'),
+          };
+        }
         return {
           key: path, selected: true,
           path,
           fileName,
           gameId: res.gameId || '',
-          gameName: res.gameName || fileName.replace(/\.(cue|vcd)$/i, '').replace(/^[A-Z]{4}_\d{3}\.\d{2}\./i, ''),
+          gameName: res.gameName || fileName.replace(/\.(cue|vcd|iso|zso)$/i, '').replace(/^[A-Z]{4}_\d{3}\.\d{2}\./i, ''),
           detected: true,
           invalid: false,
+          identificationStatus: res.identificationStatus,
         };
       }
       message = res?.message;
@@ -315,10 +357,8 @@ export class ImportComponent implements OnInit, OnDestroy {
   }
 
   removeStaged(key: string) {
-    const entry = this.staged.find((f) => f.key === key);
-    if (entry?.isTempRip) {
-      void window.libraryAPI.deleteTempDiscRip(entry.path);
-    }
+    const entry = this.staged.find(f => f.key === key);
+    if (entry?.isTempRip) void window.libraryAPI.deleteTempDiscRip(entry.path);
     this.staged = this.staged.filter((f) => f.key !== key);
   }
 
@@ -338,6 +378,10 @@ export class ImportComponent implements OnInit, OnDestroy {
     if (!ready.length) {
       return;
     }
+    const downloadArtwork: ImportArtwork =
+      !this.isApp && this.downloadArtwork && this.selectedArtwork.size > 0
+        ? { types: this.artworkTypes.filter((type) => this.selectedArtwork.has(type)), psbbnSize: this.psbbnSize }
+        : false;
     this._jobs.enqueue(
       ready.map((f) => ({
         type: this.importMode,
@@ -345,11 +389,9 @@ export class ImportComponent implements OnInit, OnDestroy {
         filePath: f.path,
         gameId: f.gameId,
         gameName: f.gameName,
-        downloadArtwork: this.downloadArtwork,
-        elfPrefix: this.isGamePsx ? this.elfPrefix : undefined,
-        launcherMode: this.isGamePsx ? this.launcherMode : undefined,
+        downloadArtwork,
         archiveEntry: f.archiveEntry,
-        keepOriginalName: this.isGameDvd ? this.keepOriginalName : undefined,
+        isTempRip: f.isTempRip,
       }))
     );
     this.staged = [];

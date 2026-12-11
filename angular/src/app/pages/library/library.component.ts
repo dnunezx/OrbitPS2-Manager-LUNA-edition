@@ -3,9 +3,14 @@ import { Router } from '@angular/router';
 import {
   GamecardComponent,
   GamecardViewMode,
+  GameDialogRequest,
 } from './components/gamecard/gamecard.component';
 import { LibraryRenameDialogComponent } from './components/rename-dialog/rename-dialog.component';
 import { ArtworkBulkDialogComponent } from './components/artwork-bulk-dialog/artwork-bulk-dialog.component';
+import { GameCfgDialogComponent } from './components/game-cfg-dialog/game-cfg-dialog.component';
+import { ArtworkWizardDialogComponent } from './components/artwork-wizard-dialog/artwork-wizard-dialog.component';
+import { Ps1DeleteDialogComponent } from './components/ps1-delete-dialog/ps1-delete-dialog.component';
+import { AppDeleteDialogComponent } from './components/app-delete-dialog/app-delete-dialog.component';
 import { LibraryService } from '../../shared/services/library.service';
 import { JobsService } from '../../shared/services/jobs.service';
 import { AsyncPipe } from '@angular/common';
@@ -22,6 +27,10 @@ type SortMode = 'title-asc' | 'title-desc' | 'gameId-asc' | 'gameId-desc';
     GamecardComponent,
     LibraryRenameDialogComponent,
     ArtworkBulkDialogComponent,
+    GameCfgDialogComponent,
+    ArtworkWizardDialogComponent,
+    Ps1DeleteDialogComponent,
+    AppDeleteDialogComponent,
     AsyncPipe,
     LucideAngularModule,
   ],
@@ -31,6 +40,7 @@ type SortMode = 'title-asc' | 'title-desc' | 'gameId-asc' | 'gameId-desc';
 export class LibraryComponent {
   public showRenameDialog = false;
   public showArtworkBulkDialog = false;
+  public gameDialog: GameDialogRequest | null = null;
 
   constructor(
     public readonly _libraryService: LibraryService,
@@ -48,16 +58,18 @@ export class LibraryComponent {
     this._router.navigate(['/library/details']);
   }
 
+  closeGameDialog() {
+    const kind = this.gameDialog?.kind;
+    this.gameDialog = null;
+    if (kind && kind !== 'artwork') this._libraryService.refreshGamesFiles();
+  }
+
   openRenameDialog() {
     this.showRenameDialog = true;
   }
 
   openArtworkBulkDialog() {
     this.showArtworkBulkDialog = true;
-  }
-
-  locateEmberFolder() {
-    void this._libraryService.locateEmberDirectory();
   }
 
   /** Number of games in the active tab that can receive artwork. */
@@ -90,59 +102,6 @@ export class LibraryComponent {
         gameName: g.title || '',
         downloadArtwork: false,
         deleteOriginal: true,
-      }))
-    );
-  }
-
-  /** Queues a POPSLoader-conversion job for every POPStarter-launched PS1 game. */
-  convertAllPs1ToPopsLoader() {
-    const candidates = this._libraryService.currentLibraryValue.filter(
-      (g) => g.system === 'APPS' && g.isPs1Launcher && g.path && g.gameId
-    );
-    if (candidates.length === 0) {
-      window.alert('No POPStarter-launched PS1 games to convert.');
-      return;
-    }
-    const confirmed = window.confirm(
-      `Convert ${candidates.length} PS1 game(s) to POPSLoader style?\n\n` +
-      `Each VCD's GameID prefix will be dropped and its APPS launcher folder removed.`
-    );
-    if (!confirmed) return;
-    this._jobs.enqueue(
-      candidates.map((g) => ({
-        type: 'ps1-convert-popsloader',
-        label: g.title || g.gameId || g.filename,
-        filePath: g.path,
-        gameId: g.gameId,
-        gameName: g.title || '',
-        downloadArtwork: false,
-      }))
-    );
-  }
-
-  /** Queues a POPStarter-conversion job for every POPSLoader/RiptOPL-style PS1 game. */
-  convertAllPs1ToPopstarter() {
-    const candidates = this._libraryService.currentLibraryValue.filter(
-      (g) => g.system === 'PS1' && !g.isPs1Launcher && g.format !== 'EMBER' && g.path && g.gameId
-    );
-    if (candidates.length === 0) {
-      window.alert('No POPSLoader-style PS1 games to convert.');
-      return;
-    }
-    const confirmed = window.confirm(
-      `Convert ${candidates.length} PS1 game(s) to POPStarter style?\n\n` +
-      `Each VCD will be prefixed with its GameID and given an APPS launcher (device prefix "XX.").`
-    );
-    if (!confirmed) return;
-    this._jobs.enqueue(
-      candidates.map((g) => ({
-        type: 'ps1-convert-popstarter',
-        label: g.title || g.gameId || g.filename,
-        filePath: g.path,
-        gameId: g.gameId,
-        gameName: g.title || '',
-        downloadArtwork: false,
-        elfPrefix: 'XX.',
       }))
     );
   }
