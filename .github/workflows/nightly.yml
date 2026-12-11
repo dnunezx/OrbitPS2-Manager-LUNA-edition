@@ -90,6 +90,9 @@ jobs:
       # package:* scripts do has to happen here or afterPack ships no redumper.
       - name: Fetch redumper
         run: ${{ matrix.redumper }}
+      - name: Stage Movie Tools
+        if: runner.os == 'Windows'
+        run: npm run build:movie-tools
       - name: Package
         run: |
           npx electron-builder ${{ matrix.args }} --publish never \

@@ -2,6 +2,9 @@ name: Nexus Manager Windows
 
 on:
   workflow_dispatch:
+  pull_request:
+    branches: [main]
+    paths-ignore: ['**/*.md']
   push:
     branches: [nexus-manager-source]
     paths-ignore: ['**/*.md']
